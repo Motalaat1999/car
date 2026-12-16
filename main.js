@@ -70,7 +70,18 @@ const killPort = (port) => {
 const setupDatabase = () => {
   return new Promise((resolve) => {
     console.log('[Electron] Setting up and checking SQLite database...');
-    exec('npx prisma generate && npx prisma db push --accept-data-loss', {
+    const envPath = path.join(__dirname, '.env');
+    const envExamplePath = path.join(__dirname, '.env.example');
+    if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
+      fs.copyFileSync(envExamplePath, envPath);
+    }
+    const dbPath = path.join(__dirname, 'prisma', 'dev.db');
+    const isFreshDb = !fs.existsSync(dbPath);
+    const dbCmd = isFreshDb
+      ? 'npx prisma generate && npx prisma db push && npx prisma db seed'
+      : 'npx prisma generate && npx prisma db push';
+
+    exec(dbCmd, {
       shell: true,
       cwd: __dirname
     }, (err) => {

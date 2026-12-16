@@ -1,36 +1,91 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AutoERP — نظام إدارة معارض السيارات متعدد الفروع
 
-## Getting Started
+منصة متكاملة لتخطيط موارد معارض السيارات (**Automotive Dealership ERP**) مبنية بـ **Next.js 16** و**Prisma** و**TypeScript**، مصممة لإدارة المخزون برقم الهيكل (VIN)، المبيعات والضرائب، المحاسبة المزدوجة، الفروع المتعددة، والتكامل مع **هيئة الزكاة والضريبة والجمارك (ZATCA — المرحلة الثانية)**.
 
-First, run the development server:
+---
 
+## المميزات الرئيسية (Key Capabilities)
+
+- **إدارة الفروع والصلاحيات (Multi-Branch & RBAC):**
+  - عزل كامل لبيانات كل فرع (المخزون، الصناديق والبنوك، الفواتير، القيود، وشهادات ZATCA).
+  - 4 مستويات صلاحيات (`SUPER_ADMIN`، `BRANCH_MANAGER`، `ACCOUNTANT`، `SALES_REP`) مع إخفاء بيانات التكلفة والربحية عن مناديب المبيعات وسجل تدقيق شامل (`AuditLog`).
+- **مخزون السيارات برقم الهيكل (VIN Inventory) وقاعدة بيانات الماركات:**
+  - قاعدة بيانات مدمجة لـ **24 ماركة سيارات** بشعاراتها (`CarBrand`) مع إمكانية إضافة ماركات جديدة وعرض الشعار في جدول المخزون وملف السيارة.
+  - دعم السيارات الجديدة والمستعملة وسيارات الأمانة (البيع بالعمولة `Consignment`)، ورسملة المصاريف على المركبة (`VehicleExpense`).
+- **التحويلات بين الفروع (Inter-Branch Transfers):**
+  - مسار متكامل لنقل المركبات عبر حساب **سيارات في الطريق — ترانزيت (`1107`)** مع معالجة تكاليف النقل وإلغاء أو استلام التحويل بقيود متزنة.
+- **المبيعات والفوترة الإلكترونية (ZATCA Phase 2):**
+  - تحديد تلقائي لنوع الفاتورة: ضريبية (**B2B Clearance**) أو مبسطة (**B2C Reporting**).
+  - دعم ضريبة القيمة المضافة القياسية (`15%`)، الصفرية (`0%`)، المعفاة، و**ضريبة هامش الربح للسيارات المستعملة**.
+  - خصم تلقائي لسندات العربون النشطة، وإدارة عروض الأسعار والتعميدات البنكية، وإصدار إشعارات الدائن (`Credit Notes`)، ورمز الاستجابة السريعة **ZATCA Phase 2 QR**.
+  - طابور إرسال مزدوج (`BullMQ + Redis` مع بديل تلقائي عبر قاعدة البيانات `ZatcaReportJob`).
+- **المحاسبة المزدوجة والتقارير المالية:**
+  - دليل حسابات متكامل (`1101`–`5104`)، قيود يومية تلقائية ويدوية مع معاينة القيد قبل الترحيل، والعكس المحاسبي فقط لحفظ سلامة السجل.
+  - ميزان المراجعة، قائمة الدخل، الميزانية العمومية، كشف الأستاذ العام التفاعلي (GL Drill-down)، تقارير ربحية كل سيارة (VIN)، أعمار المخزون والذمم، والإقرار الضريبي.
+- **تطبيق سطح المكتب (Desktop App):**
+  - تغليف كامل عبر **Electron** مع شاشة تحميل (`splash.html`) وإعداد تلقائي لقاعدة البيانات.
+
+---
+
+## التقنيات المستخدمة (Tech Stack)
+
+- **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Radix UI, TanStack Table, Recharts, Lucide Icons
+- **Backend & Database:** Next.js Route Handlers, Prisma ORM (`v5.22`), SQLite (`dev.db`)
+- **Accounting & Compliance:** `decimal.js` (دقة مالية بالهللة), `@talha7k/zatca`, `qrcode`, `bullmq` / `ioredis`
+- **Desktop Wrapper:** Electron 42
+
+---
+
+## التشغيل السريع بعد الاستنساخ (Quick Start)
+
+### 1. المتطلبات الأساسية
+- **Node.js 20+**
+- **npm**
+
+### 2. التثبيت والإعداد
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/Motalaat1999/car.git
+cd car
+cp .env.example .env
+npm install
+npm run setup
 ```
+*(في Windows PowerShell استخدم `Copy-Item .env.example .env` بدلاً من `cp`).*
 
-Open [http://localhost:3030](http://localhost:3030) with your browser to see the result.
+الأمر `npm run setup` يقوم تلقائياً بتوليد `Prisma Client`، ومزامنة قاعدة البيانات (`prisma db push`)، وبذر البيانات الأولية (`prisma/seed.ts`) بما يشمل الفروع، الدليل المحاسبي، الماركات، والمركبات التجريبية.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 3. تشغيل النظام
+- **تشغيل خادم الويب (وضع التطوير):**
+  ```bash
+  npx next dev -p 3030
+  ```
+  ثم افتح المتصفح على: `http://localhost:3030`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **أو تشغيل بنقرة واحدة على ويندوز:**
+  - للويب: تشغيل `تشغيل_النظام.bat` أو `start.ps1`
+  - لتطبيق سطح المكتب (Electron): تشغيل `تشغيل_تطبيق_سطح_المكتب.bat` أو `بناء_وتشغيل_تطبيق_سطح_المكتب.bat`
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## حسابات التجربة الافتراضية (Seeded Demo Accounts)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+> [!IMPORTANT]
+> هذه الحسابات مخصصة للتجربة والعرض فقط بعد تشغيل البذر الأولي (`prisma/seed.ts`). يجب تغيير جميع كلمات المرور قبل أي استخدام فعلي.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| الدور الوظيفي | البريد الإلكتروني | كلمة المرور | الصلاحيات |
+|---|---|---|---|
+| **المدير العام (`SUPER_ADMIN`)** | `admin@autoerp.sa` | `Admin@1234` | وصول كامل لجميع الفروع والإعدادات |
+| **مدير فرع الرياض (`BRANCH_MANAGER`)** | `manager.ryd@autoerp.sa` | `Manager@1234` | إدارة عمليات فرع الرياض فقط |
+| **المحاسب المالي (`ACCOUNTANT`)** | `accountant@autoerp.sa` | `Account@1234` | القيود، التقارير، ZATCA، والإقرار الضريبي |
+| **مندوب مبيعات (`SALES_REP`)** | `sales.ryd@autoerp.sa` | `Sales@1234` | المبيعات وعروض الأسعار (مع إخفاء التكلفة) |
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## قائمة التحقق قبل النشر الفعلي (Production Checklist)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. تعيين قيم قوية وعشوائية في ملف `.env` لكل من:
+   - `SESSION_SECRET`
+   - `APP_ENCRYPTION_KEY`
+2. تغيير كلمات مرور الحسابات الافتراضية من لوحة إدارة الفروع والصلاحيات (`/admin/branches`).
+3. إعداد `REDIS_URL` إذا رغبت بتفعيل طابور `BullMQ` المستقل لفواتير ZATCA B2C (وإلا سيعمل النظام تلقائياً عبر طابور قاعدة البيانات).
+4. ربط وحدات `ZatcaEgsUnit` لكل فرع بشهادات الهيئة الفعلية من شاشة **مركز ZATCA** (`/zatca`).

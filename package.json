@@ -8,6 +8,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
+    "setup": "prisma generate && prisma db push && prisma db seed",
+    "db:seed": "tsx prisma/seed.ts",
     "desktop": "electron .",
     "desktop:dev": "electron . --dev"
   },

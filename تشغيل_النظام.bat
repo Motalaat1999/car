@@ -11,9 +11,13 @@ taskkill /F /IM node.exe /T >nul 2>&1
 rem Kill anything on port 3030
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :3030') do taskkill /F /PID %%a >nul 2>&1
 
-echo [2/4] Preparing Database...
+echo [2/4] Preparing Environment & Database...
+if not exist ".env" if exist ".env.example" copy ".env.example" ".env" >nul
+set "FRESH_DB=0"
+if not exist "prisma\dev.db" set "FRESH_DB=1"
 call npx prisma generate
-call npx prisma db push --accept-data-loss
+call npx prisma db push
+if "%FRESH_DB%"=="1" call npx prisma db seed
 
 echo [3/4] Opening Browser (Port 3030)...
 start "" "http://localhost:3030"

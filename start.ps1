@@ -1,4 +1,4 @@
-# Settings
+﻿# Settings
 $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -38,23 +38,31 @@ if (!(Test-Path "node_modules")) {
     Write-Host " [3/5] المكتبات موجودة ✓" -ForegroundColor Green
 }
 
-# 4. Prepare Database
+# 4. Prepare Environment & Database
 Write-Host ""
-Write-Host " [4/5] إعداد قاعدة البيانات..." -ForegroundColor Yellow
+Write-Host " [4/5] إعداد البيئة وقاعدة البيانات..." -ForegroundColor Yellow
+if (!(Test-Path ".env") -and (Test-Path ".env.example")) {
+    Copy-Item ".env.example" ".env"
+    Write-Host " [4/5] تم إنشاء ملف .env من .env.example ✓" -ForegroundColor Green
+}
+$isFreshDb = !(Test-Path "prisma\dev.db")
 npx prisma generate
-npx prisma db push --accept-data-loss
+npx prisma db push
+if ($isFreshDb) {
+    npx prisma db seed
+}
 Write-Host " [4/5] قاعدة البيانات جاهزة ✓" -ForegroundColor Green
 
 # 5. Start Server
 Write-Host ""
 Write-Host " ══════════════════════════════════════════════════════" -ForegroundColor Cyan
-Write-Host "  النظام يعمل الآن على: http://localhost:3000" -ForegroundColor White
+Write-Host "  النظام يعمل الآن على: http://localhost:3030" -ForegroundColor White
 Write-Host "  اضغط Ctrl+C لإيقاف النظام" -ForegroundColor White
 Write-Host " ══════════════════════════════════════════════════════" -ForegroundColor Cyan
 Write-Host ""
 
 Start-Sleep -Seconds 2
-Start-Process "http://localhost:3000"
+Start-Process "http://localhost:3030"
 
 Write-Host " [5/5] تشغيل الخادم..." -ForegroundColor Yellow
-npm run dev
+npx next dev -p 3030
