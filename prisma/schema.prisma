@@ -1,0 +1,630 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1. MULTI-BRANCH, RBAC & AUDIT MODELS
+// ==========================================
+
+model Branch {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  nameAr    String
+  nameEn    String
+  city      String
+  address   String?
+  phone     String?
+  crNumber  String?
+  isActive  Boolean  @default(true)
+  isMain    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userAccesses     UserBranchAccess[]
+  vehicles         Vehicle[]
+  vehicleExpenses  VehicleExpense[]
+  invoices         Invoice[]
+  invoicePayments  InvoicePayment[]
+  deposits         Deposit[]
+  quotes           Quote[]
+  bankApprovals    BankApproval[]
+  journalEntries   JournalEntry[]
+  journalLines     JournalLine[]
+  salesCommissions SalesCommission[]
+  cashAccounts     BranchCashAccount[]
+  zatcaEgsUnit     ZatcaEgsUnit?
+  transfersOut     BranchTransfer[]    @relation("TransferFromBranch")
+  transfersIn      BranchTransfer[]    @relation("TransferToBranch")
+  auditLogs        AuditLog[]
+  zatcaReportJobs  ZatcaReportJob[]
+  vatReturns       VatReturn[]
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  branchAccesses      UserBranchAccess[]
+  salesInvoices       Invoice[]          @relation("SalesRepInvoices")
+  createdInvoices     Invoice[]          @relation("CreatedByInvoices")
+  salesCommissions    SalesCommission[]
+  quotes              Quote[]
+  receivedDeposits    Deposit[]
+  dispatchedTransfers BranchTransfer[]   @relation("TransferDispatcher")
+  receivedTransfers   BranchTransfer[]   @relation("TransferReceiver")
+  journalEntries      JournalEntry[]
+  auditLogs           AuditLog[]
+  closedPeriods       AccountingPeriod[]
+}
+
+model UserBranchAccess {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchId  Int
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  role      String   // SUPER_ADMIN | BRANCH_MANAGER | ACCOUNTANT | SALES_REP
+  createdAt DateTime @default(now())
+
+  @@unique([userId, branchId])
+  @@index([branchId])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  user       User?    @relation(fields: [userId], references: [id])
+  branchId   Int?
+  branch     Branch?  @relation(fields: [branchId], references: [id])
+  action     String
+  entity     String
+  entityId   String
+  beforeJson String?
+  afterJson  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([branchId])
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ==========================================
+// 2. CHART OF ACCOUNTS & BRANCH SAFES
+// ==========================================
+
+model Account {
+  id         Int      @id @default(autoincrement())
+  code       String   @unique
+  nameAr     String
+  nameEn     String
+  type       String   // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  normalSide String   // DEBIT | CREDIT
+  isSystem   Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  journalLines JournalLine[]
+  cashAccounts BranchCashAccount[]
+}
+
+model BranchCashAccount {
+  id        Int      @id @default(autoincrement())
+  branchId  Int
+  branch    Branch   @relation(fields: [branchId], references: [id])
+  accountId Int
+  account   Account  @relation(fields: [accountId], references: [id])
+  code      String
+  nameAr    String
+  type      String   // CASH_SAFE | BANK_ACCOUNT | PETTY_CASH
+  balance   Decimal  @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deposits        Deposit[]
+  invoices        Invoice[]
+  invoicePayments InvoicePayment[]
+  vehicleExpenses VehicleExpense[]
+
+  @@unique([branchId, code])
+  @@index([branchId])
+}
+
+// ==========================================
+// 3. VEHICLES, BRANDS, EXPENSES & INTER-BRANCH TRANSFERS
+// ==========================================
+
+model CarBrand {
+  id        Int       @id @default(autoincrement())
+  slug      String    @unique
+  nameAr    String
+  nameEn    String
+  country   String?
+  logoUrl   String
+  accentHex String    @default("#0f172a")
+  isActive  Boolean   @default(true)
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  vehicles  Vehicle[]
+}
+
+model Vehicle {
+  id                    Int       @id @default(autoincrement())
+  branchId              Int
+  branch                Branch    @relation(fields: [branchId], references: [id])
+  brandId               Int?
+  brand                 CarBrand? @relation(fields: [brandId], references: [id])
+  vin                   String    @unique
+  plateNumber           String?
+  make                  String
+  model                 String
+  year                  Int
+  color                 String   @default("أبيض")
+  condition             String   @default("NEW") // NEW | USED
+  ownershipType         String   @default("OWNED") // OWNED | CONSIGNMENT
+  consignorId           Int?
+  consignor             Customer? @relation("ConsignorVehicles", fields: [consignorId], references: [id])
+  consignmentFeeType    String?  // PERCENTAGE | FIXED
+  consignmentFeeValue   Decimal?
+  mileage               Int      @default(0)
+  originalPurchasePrice Decimal  @default(0)
+  capitalizedExpenses   Decimal  @default(0)
+  suggestedSalePrice    Decimal?
+  status                String   @default("AVAILABLE") // AVAILABLE | RESERVED | IN_TRANSIT | MAINTENANCE | SOLD
+  purchaseDate          DateTime @default(now())
+  supplierId            Int?
+  supplier              Supplier? @relation(fields: [supplierId], references: [id])
+  notes                 String?
+  attachmentsJson       String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  expenses         VehicleExpense[]
+  transfers        BranchTransfer[]
+  quotes           Quote[]
+  deposits         Deposit[]
+  bankApprovals    BankApproval[]
+  invoices         Invoice[]
+  journalLines     JournalLine[]
+  salesCommissions SalesCommission[]
+
+  @@index([branchId])
+  @@index([brandId])
+  @@index([status])
+}
+
+model VehicleExpense {
+  id             Int                @id @default(autoincrement())
+  branchId       Int
+  branch         Branch             @relation(fields: [branchId], references: [id])
+  vehicleId      Int
+  vehicle        Vehicle            @relation(fields: [vehicleId], references: [id])
+  category       String             // MAINTENANCE | TRANSPORT | CLEANING | REGISTRATION | OTHER
+  description    String
+  amount         Decimal
+  vatAmount      Decimal            @default(0)
+  isCapitalized  Boolean            @default(true)
+  cashAccountId  Int?
+  cashAccount    BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
+  journalEntryId Int?
+  expenseDate    DateTime           @default(now())
+  createdById    Int?
+  createdAt      DateTime           @default(now())
+
+  @@index([branchId])
+  @@index([vehicleId])
+}
+
+model BranchTransfer {
+  id                Int       @id @default(autoincrement())
+  transferNumber    String    @unique
+  vehicleId         Int
+  vehicle           Vehicle   @relation(fields: [vehicleId], references: [id])
+  fromBranchId      Int
+  fromBranch        Branch    @relation("TransferFromBranch", fields: [fromBranchId], references: [id])
+  toBranchId        Int
+  toBranch          Branch    @relation("TransferToBranch", fields: [toBranchId], references: [id])
+  status            String    @default("IN_TRANSIT") // IN_TRANSIT | RECEIVED | CANCELLED
+  transportCost     Decimal   @default(0)
+  notes             String?
+  dispatchedBy      Int
+  dispatcher        User      @relation("TransferDispatcher", fields: [dispatchedBy], references: [id])
+  receivedBy        Int?
+  receiver          User?     @relation("TransferReceiver", fields: [receivedBy], references: [id])
+  dispatchedAt      DateTime  @default(now())
+  receivedAt        DateTime?
+  dispatchJournalId Int?
+  receiveJournalId  Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([vehicleId])
+  @@index([fromBranchId])
+  @@index([toBranchId])
+  @@index([status])
+}
+
+// ==========================================
+// 4. PARTIES (CUSTOMERS, BANKS, CONSIGNORS, SUPPLIERS)
+// ==========================================
+
+model Customer {
+  id                Int      @id @default(autoincrement())
+  name              String
+  customerType      String   @default("INDIVIDUAL") // INDIVIDUAL | COMPANY | FINANCE_BANK | CONSIGNOR
+  taxId             String?
+  crNumber          String?
+  nationalId        String?
+  additionalIdType  String?  // CRN | NAT | TIN
+  additionalIdValue String?
+  phone             String?
+  email             String?
+  address           String?
+  city              String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  consignedVehicles Vehicle[]       @relation("ConsignorVehicles")
+  quotes            Quote[]
+  deposits          Deposit[]
+  bankApprovals     BankApproval[]
+  invoices          Invoice[]
+  journalLines      JournalLine[]
+}
+
+model Supplier {
+  id                Int      @id @default(autoincrement())
+  name              String
+  taxId             String?
+  crNumber          String?
+  additionalIdType  String?
+  additionalIdValue String?
+  phone             String?
+  address           String?
+  city              String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  vehicles     Vehicle[]
+  invoices     Invoice[]
+  journalLines JournalLine[]
+}
+
+// ==========================================
+// 5. SALES, QUOTES, DEPOSITS, BANK APPROVALS & COMMISSIONS
+// ==========================================
+
+model Quote {
+  id            Int      @id @default(autoincrement())
+  branchId      Int
+  branch        Branch   @relation(fields: [branchId], references: [id])
+  quoteNumber   String   @unique
+  vehicleId     Int
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id])
+  customerId    Int?
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  customerName  String
+  customerPhone String?
+  quotedPrice   Decimal
+  vatAmount     Decimal
+  totalAmount   Decimal
+  validUntil    DateTime
+  status        String   @default("DRAFT") // DRAFT | SENT | ACCEPTED | EXPIRED | CONVERTED
+  notes         String?
+  salesRepId    Int?
+  salesRep      User?    @relation(fields: [salesRepId], references: [id])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([branchId])
+}
+
+model Deposit {
+  id               Int                @id @default(autoincrement())
+  branchId         Int
+  branch           Branch             @relation(fields: [branchId], references: [id])
+  receiptNumber    String             @unique
+  vehicleId        Int
+  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id])
+  customerId       Int
+  customer         Customer           @relation(fields: [customerId], references: [id])
+  amount           Decimal
+  paymentMethod    String             @default("CASH") // CASH | BANK_TRANSFER | POS
+  cashAccountId    Int?
+  cashAccount      BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
+  status           String             @default("ACTIVE") // ACTIVE | APPLIED | REFUNDED | FORFEITED
+  appliedInvoiceId Int?
+  journalEntryId   Int?
+  notes            String?
+  receivedById     Int?
+  receivedBy       User?              @relation(fields: [receivedById], references: [id])
+  depositDate      DateTime           @default(now())
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([branchId])
+  @@index([vehicleId])
+}
+
+model BankApproval {
+  id             Int       @id @default(autoincrement())
+  branchId       Int
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  approvalNumber String    @unique
+  vehicleId      Int
+  vehicle        Vehicle   @relation(fields: [vehicleId], references: [id])
+  customerId     Int
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  bankName       String
+  bankTaxId      String?
+  approvedAmount Decimal
+  downPayment    Decimal   @default(0)
+  status         String    @default("PENDING") // PENDING | INVOICED | COLLECTED | CANCELLED
+  invoiceId      Int?
+  approvedAt     DateTime  @default(now())
+  collectedAt    DateTime?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([branchId])
+  @@index([status])
+}
+
+model Invoice {
+  id                Int                @id @default(autoincrement())
+  branchId          Int
+  branch            Branch             @relation(fields: [branchId], references: [id])
+  invoiceNumber     String             @unique
+  invoiceType       String             // SALE_CASH | SALE_CREDIT | SALE_FINANCE | CREDIT_NOTE | DEBIT_NOTE | PURCHASE
+  zatcaSubType      String             @default("B2C_SIMPLIFIED") // B2B_STANDARD | B2C_SIMPLIFIED
+  paymentMethod     String             @default("CASH") // CASH | BANK_TRANSFER | CREDIT | FINANCING
+  vehicleId         Int?
+  vehicle           Vehicle?           @relation(fields: [vehicleId], references: [id])
+  customerId        Int?
+  customer          Customer?          @relation(fields: [customerId], references: [id])
+  supplierId        Int?
+  supplier          Supplier?          @relation(fields: [supplierId], references: [id])
+  salesRepId        Int?
+  salesRep          User?              @relation("SalesRepInvoices", fields: [salesRepId], references: [id])
+  cashAccountId     Int?
+  cashAccount       BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
+  depositApplied    Decimal            @default(0)
+  subtotal          Decimal
+  vatRate           Decimal            @default(0.15)
+  vatAmount         Decimal            @default(0)
+  totalAmount       Decimal
+  vatScheme         String             @default("STANDARD") // STANDARD | PROFIT_MARGIN | ZERO | EXEMPT
+  marginBase        Decimal?
+  costSnapshot      Decimal?
+  netProfit         Decimal?
+  paidAmount        Decimal            @default(0)
+  status            String             @default("POSTED") // POSTED | PARTIALLY_PAID | PAID | CREDITED
+  zatcaStatus       String             @default("PENDING") // PENDING | QUEUED | REPORTED | CLEARED | REJECTED
+  zatcaUUID         String?            @unique
+  zatcaICV          Int?
+  zatcaPIH          String?
+  zatcaHash         String?
+  zatcaXML          String?
+  zatcaQR           String?
+  zatcaClearedAt    DateTime?
+  zatcaErrors       String?
+  originalInvoiceId Int?
+  originalInvoice   Invoice?           @relation("InvoiceNotes", fields: [originalInvoiceId], references: [id])
+  adjustmentNotes   Invoice[]          @relation("InvoiceNotes")
+  journalEntryId    Int?
+  issueDate         DateTime           @default(now())
+  createdById       Int?
+  createdBy         User?              @relation("CreatedByInvoices", fields: [createdById], references: [id])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  payments    InvoicePayment[]
+  commissions SalesCommission[]
+  reportJob   ZatcaReportJob?
+
+  @@index([branchId])
+  @@index([issueDate])
+  @@index([zatcaStatus])
+}
+
+model InvoicePayment {
+  id             Int                @id @default(autoincrement())
+  branchId       Int
+  branch         Branch             @relation(fields: [branchId], references: [id])
+  invoiceId      Int
+  invoice        Invoice            @relation(fields: [invoiceId], references: [id])
+  receiptNumber  String             @unique
+  amount         Decimal
+  paymentMethod  String             @default("CASH") // CASH | BANK_TRANSFER | POS
+  cashAccountId  Int?
+  cashAccount    BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
+  journalEntryId Int?
+  paymentDate    DateTime           @default(now())
+  notes          String?
+  createdById    Int?
+  createdAt      DateTime           @default(now())
+
+  @@index([branchId])
+  @@index([invoiceId])
+}
+
+model SalesCommission {
+  id               Int       @id @default(autoincrement())
+  branchId         Int
+  branch           Branch    @relation(fields: [branchId], references: [id])
+  invoiceId        Int
+  invoice          Invoice   @relation(fields: [invoiceId], references: [id])
+  salesRepId       Int
+  salesRep         User      @relation(fields: [salesRepId], references: [id])
+  vehicleId        Int
+  vehicle          Vehicle   @relation(fields: [vehicleId], references: [id])
+  saleAmount       Decimal
+  commissionRate   Decimal
+  commissionAmount Decimal
+  status           String    @default("PENDING") // PENDING | APPROVED | PAID
+  journalEntryId   Int?
+  paidAt           DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([branchId])
+  @@index([salesRepId])
+}
+
+// ==========================================
+// 6. ACCOUNTING ENGINE (IMMUTABLE DOUBLE-ENTRY)
+// ==========================================
+
+model JournalEntry {
+  id              Int      @id @default(autoincrement())
+  branchId        Int
+  branch          Branch   @relation(fields: [branchId], references: [id])
+  entryNumber     String   @unique
+  entryDate       DateTime @default(now())
+  sourceType      String   // SALE | PURCHASE | EXPENSE | DEPOSIT | TRANSFER_OUT | TRANSFER_IN | CREDIT_NOTE | DEBIT_NOTE | RECEIPT | PAYMENT | COMMISSION | VAT_SETTLEMENT | MANUAL | REVERSAL | OPENING
+  sourceId        Int?
+  reference       String?
+  description     String?
+  totalDebit      Decimal
+  totalCredit     Decimal
+  status          String   @default("POSTED") // POSTED | REVERSED
+  reversedEntryId Int?     @unique
+  reversedEntry   JournalEntry?  @relation("JournalReversal", fields: [reversedEntryId], references: [id])
+  reversingEntry  JournalEntry?  @relation("JournalReversal")
+  createdById     Int?
+  createdBy       User?    @relation(fields: [createdById], references: [id])
+  createdAt       DateTime @default(now())
+
+  lines JournalLine[]
+
+  @@index([branchId])
+  @@index([entryDate])
+}
+
+model JournalLine {
+  id             Int          @id @default(autoincrement())
+  branchId       Int
+  branch         Branch       @relation(fields: [branchId], references: [id])
+  journalEntryId Int
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+  accountId      Int
+  account        Account      @relation(fields: [accountId], references: [id])
+  vehicleId      Int?
+  vehicle        Vehicle?     @relation(fields: [vehicleId], references: [id])
+  customerId     Int?
+  customer       Customer?    @relation(fields: [customerId], references: [id])
+  supplierId     Int?
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id])
+  debit          Decimal      @default(0)
+  credit         Decimal      @default(0)
+  description    String?
+  createdAt      DateTime     @default(now())
+
+  @@index([branchId])
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+model AccountingPeriod {
+  id         Int       @id @default(autoincrement())
+  year       Int
+  month      Int
+  isClosed   Boolean   @default(false)
+  closedAt   DateTime?
+  closedById Int?
+  closedBy   User?     @relation(fields: [closedById], references: [id])
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([year, month])
+}
+
+model VatReturn {
+  id                 Int       @id @default(autoincrement())
+  branchId           Int?
+  branch             Branch?   @relation(fields: [branchId], references: [id])
+  periodStart        DateTime
+  periodEnd          DateTime
+  totalSalesStandard Decimal
+  totalSalesMargin   Decimal
+  outputVat          Decimal
+  totalPurchases     Decimal
+  inputVat           Decimal
+  netVat             Decimal
+  status             String    @default("OPEN") // OPEN | SETTLED
+  journalEntryId     Int?
+  settledAt          DateTime?
+  createdById        Int?
+  createdAt          DateTime  @default(now())
+
+  @@index([branchId])
+}
+
+// ==========================================
+// 7. ZATCA PHASE 2 (PER-BRANCH EGS & QUEUE FALLBACK)
+// ==========================================
+
+model ZatcaEgsUnit {
+  id                   Int      @id @default(autoincrement())
+  branchId             Int      @unique
+  branch               Branch   @relation(fields: [branchId], references: [id])
+  egsSerial            String   @unique
+  modelName            String   @default("AutoERP-Branch-EGS")
+  crn                  String?
+  vatNumber            String?
+  vatName              String?
+  location             String?
+  environment          String   @default("SANDBOX") // SANDBOX | SIMULATION | PRODUCTION
+  privateKeyEncrypted  String?
+  csr                  String?
+  complianceCsid       String?
+  pcsid                String?
+  pcsidSecretEncrypted String?
+  requestId            String?
+  icv                  Int      @default(0)
+  lastPih              String   @default("NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==")
+  status               String   @default("DRAFT") // DRAFT | CSR_GENERATED | COMPLIANCE_CHECKED | PRODUCTION_READY
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model ZatcaReportJob {
+  id          Int       @id @default(autoincrement())
+  branchId    Int
+  branch      Branch    @relation(fields: [branchId], references: [id])
+  invoiceId   Int       @unique
+  invoice     Invoice   @relation(fields: [invoiceId], references: [id])
+  status      String    @default("QUEUED") // QUEUED | PROCESSING | COMPLETED | FAILED
+  attempts    Int       @default(0)
+  lastError   String?
+  scheduledAt DateTime  @default(now())
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([branchId])
+  @@index([status, scheduledAt])
+}
+
+model SystemSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}

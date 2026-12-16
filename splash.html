@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>نظام إدارة معارض السيارات</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      background: radial-gradient(circle at center, #111827 0%, #030712 100%);
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      -webkit-app-region: drag; /* Allows dragging the borderless window */
+      user-select: none;
+    }
+    
+    .container {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    /* Elegant logo placeholder/icon */
+    .logo-container {
+      position: relative;
+      width: 110px;
+      height: 110px;
+      margin-bottom: 1.5rem;
+    }
+    
+    .logo-glow {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.4) 0%, transparent 70%);
+      animation: pulse 2s infinite ease-in-out;
+    }
+    
+    .logo-circle {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      border-top-color: #3b82f6;
+      border-bottom-color: #8b5cf6;
+      animation: spin 1.5s infinite linear;
+    }
+    
+    .logo-inner {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      width: 70px;
+      height: 70px;
+      border-radius: 50%;
+      background: #1f2937;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 20px rgba(59, 130, 246, 0.25);
+    }
+    
+    .logo-icon {
+      font-size: 32px;
+      animation: float 3s infinite ease-in-out;
+    }
+    
+    h1 {
+      font-size: 24px;
+      font-weight: 700;
+      margin: 0 0 8px 0;
+      background: linear-gradient(135deg, #ffffff 0%, #9ca3af 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.5px;
+    }
+    
+    .subtitle {
+      font-size: 13px;
+      color: #9ca3af;
+      margin-bottom: 2rem;
+      letter-spacing: 0.5px;
+      opacity: 0.8;
+    }
+    
+    /* Dynamic status text switcher using keyframes */
+    .status-text {
+      font-size: 14px;
+      font-weight: 500;
+      color: #a78bfa;
+      height: 24px;
+      position: relative;
+      width: 320px;
+      margin-top: 1rem;
+    }
+    
+    .status-msg {
+      position: absolute;
+      width: 100%;
+      left: 0;
+      opacity: 0;
+      animation: showMessage 12s infinite;
+    }
+    
+    .status-msg:nth-child(1) { animation-delay: 0s; }
+    .status-msg:nth-child(2) { animation-delay: 3s; }
+    .status-msg:nth-child(3) { animation-delay: 6s; }
+    .status-msg:nth-child(4) { animation-delay: 9s; }
+    
+    .progress-bar-container {
+      width: 220px;
+      height: 4px;
+      background: rgba(31, 41, 55, 0.5);
+      border-radius: 2px;
+      margin-top: 1rem;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    
+    .progress-bar-fill {
+      height: 100%;
+      width: 40%;
+      background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+      border-radius: 2px;
+      animation: progressMove 2s infinite ease-in-out;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.4; }
+      50% { transform: scale(1.15); opacity: 0.7; }
+    }
+    
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    
+    @keyframes progressMove {
+      0% { transform: translateX(220px); }
+      100% { transform: translateX(-220px); }
+    }
+    
+    @keyframes showMessage {
+      0%, 15% { opacity: 0; transform: translateY(8px); }
+      20%, 45% { opacity: 1; transform: translateY(0); }
+      50%, 100% { opacity: 0; transform: translateY(-8px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo-container">
+      <div class="logo-glow"></div>
+      <div class="logo-circle"></div>
+      <div class="logo-inner">
+        <span class="logo-icon">🚗</span>
+      </div>
+    </div>
+    <h1>نظام إدارة معارض السيارات</h1>
+    <div class="subtitle">نظام تخطيط موارد المؤسسات المتكامل - ERP</div>
+    
+    <div class="progress-bar-container">
+      <div class="progress-bar-fill"></div>
+    </div>
+    
+    <div class="status-text">
+      <div class="status-msg">جاري فحص وتحديث قاعدة البيانات...</div>
+      <div class="status-msg">جاري تشغيل محرك خادم النظام...</div>
+      <div class="status-msg">جاري الاتصال بقاعدة بيانات المعرض...</div>
+      <div class="status-msg">جاري تحميل واجهات لوحة التحكم...</div>
+    </div>
+  </div>
+</body>
+</html>
