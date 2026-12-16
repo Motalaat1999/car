@@ -519,9 +519,9 @@ export const ReportService = {
           ...(params.searchQuery
             ? {
                 OR: [
-                  { entryNumber: { contains: params.searchQuery } },
-                  { reference: { contains: params.searchQuery } },
-                  { description: { contains: params.searchQuery } },
+                  { entryNumber: { contains: params.searchQuery, mode: 'insensitive' } },
+                  { reference: { contains: params.searchQuery, mode: 'insensitive' } },
+                  { description: { contains: params.searchQuery, mode: 'insensitive' } },
                 ],
               }
             : {}),

@@ -45,12 +45,9 @@ if (!(Test-Path ".env") -and (Test-Path ".env.example")) {
     Copy-Item ".env.example" ".env"
     Write-Host " [4/5] تم إنشاء ملف .env من .env.example ✓" -ForegroundColor Green
 }
-$isFreshDb = !(Test-Path "prisma\dev.db")
 npx prisma generate
 npx prisma db push
-if ($isFreshDb) {
-    npx prisma db seed
-}
+npx prisma db seed
 Write-Host " [4/5] قاعدة البيانات جاهزة ✓" -ForegroundColor Green
 
 # 5. Start Server

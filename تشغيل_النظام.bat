@@ -13,11 +13,9 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr :3030') do taskkill /F /PID %
 
 echo [2/4] Preparing Environment & Database...
 if not exist ".env" if exist ".env.example" copy ".env.example" ".env" >nul
-set "FRESH_DB=0"
-if not exist "prisma\dev.db" set "FRESH_DB=1"
 call npx prisma generate
 call npx prisma db push
-if "%FRESH_DB%"=="1" call npx prisma db seed
+call npx prisma db seed
 
 echo [3/4] Opening Browser (Port 3030)...
 start "" "http://localhost:3030"

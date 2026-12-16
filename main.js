@@ -66,20 +66,16 @@ const killPort = (port) => {
   });
 };
 
-// Auto Setup for Prisma Client & SQLite DB
+// Auto Setup for Prisma Client & Database
 const setupDatabase = () => {
   return new Promise((resolve) => {
-    console.log('[Electron] Setting up and checking SQLite database...');
+    console.log('[Electron] Setting up and checking database...');
     const envPath = path.join(__dirname, '.env');
     const envExamplePath = path.join(__dirname, '.env.example');
     if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
       fs.copyFileSync(envExamplePath, envPath);
     }
-    const dbPath = path.join(__dirname, 'prisma', 'dev.db');
-    const isFreshDb = !fs.existsSync(dbPath);
-    const dbCmd = isFreshDb
-      ? 'npx prisma generate && npx prisma db push && npx prisma db seed'
-      : 'npx prisma generate && npx prisma db push';
+    const dbCmd = 'npx prisma generate && npx prisma db push && npx prisma db seed';
 
     exec(dbCmd, {
       shell: true,
@@ -88,7 +84,7 @@ const setupDatabase = () => {
       if (err) {
         console.error('[Electron] Error during DB migration / Prisma generation:', err);
       } else {
-        console.log('[Electron] SQLite database synced & Prisma Client generated.');
+        console.log('[Electron] Database synced & Prisma Client generated.');
       }
       resolve();
     });

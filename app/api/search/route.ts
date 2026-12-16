@@ -15,10 +15,10 @@ export async function GET(request: NextRequest) {
         where: {
           branchId: { in: scope.branchFilterIds },
           OR: [
-            { vin: { contains: q } },
-            { plateNumber: { contains: q } },
-            { make: { contains: q } },
-            { model: { contains: q } },
+            { vin: { contains: q, mode: 'insensitive' } },
+            { plateNumber: { contains: q, mode: 'insensitive' } },
+            { make: { contains: q, mode: 'insensitive' } },
+            { model: { contains: q, mode: 'insensitive' } },
           ],
         },
         include: { branch: { select: { nameAr: true, code: true } } },
@@ -27,9 +27,9 @@ export async function GET(request: NextRequest) {
       prisma.customer.findMany({
         where: {
           OR: [
-            { name: { contains: q } },
-            { phone: { contains: q } },
-            { taxId: { contains: q } },
+            { name: { contains: q, mode: 'insensitive' } },
+            { phone: { contains: q, mode: 'insensitive' } },
+            { taxId: { contains: q, mode: 'insensitive' } },
           ],
         },
         take: 8,
@@ -38,8 +38,8 @@ export async function GET(request: NextRequest) {
         where: {
           branchId: { in: scope.branchFilterIds },
           OR: [
-            { invoiceNumber: { contains: q } },
-            { customer: { name: { contains: q } } },
+            { invoiceNumber: { contains: q, mode: 'insensitive' } },
+            { customer: { name: { contains: q, mode: 'insensitive' } } },
           ],
         },
         include: {

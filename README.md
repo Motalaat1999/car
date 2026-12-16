@@ -30,7 +30,7 @@
 ## التقنيات المستخدمة (Tech Stack)
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Radix UI, TanStack Table, Recharts, Lucide Icons
-- **Backend & Database:** Next.js Route Handlers, Prisma ORM (`v5.22`), SQLite (`dev.db`)
+- **Backend & Database:** Next.js Route Handlers, Prisma ORM (`v5.22`), PostgreSQL (Neon / Supabase / Vercel Postgres)
 - **Accounting & Compliance:** `decimal.js` (دقة مالية بالهللة), `@talha7k/zatca`, `qrcode`, `bullmq` / `ioredis`
 - **Desktop Wrapper:** Electron 42
 
@@ -41,6 +41,21 @@
 ### 1. المتطلبات الأساسية
 - **Node.js 20+**
 - **npm**
+- **قاعدة بيانات PostgreSQL** (سحابية مجانية عبر [Neon](https://neon.tech) أو [Supabase](https://supabase.com)، أو محلية)
+
+---
+
+## النشر السحابي المجاني على Vercel (موصى به للعملاء)
+
+تم إعداد المشروع بملف `vercel.json` وسكربت `vercel-build` ليدفع الجداول (`prisma db push`) ويبذر البيانات الأولية (`prisma db seed`) تلقائياً عند النشر:
+
+1. أنشئ قاعدة بيانات **PostgreSQL** مجانية (من داخل **Vercel Marketplace ← Neon / Supabase** أو مباشرة من Neon/Supabase) وانسخ رابط الاتصال `DATABASE_URL`.
+2. افتح [Vercel New Project](https://vercel.com/new) واختر مستودع `Motalaat1999/car`.
+3. في قسم **Environment Variables** أضف المتغيرات التالية:
+   - `DATABASE_URL`: رابط PostgreSQL (مثال: `postgresql://user:pass@host/db?sslmode=require`)
+   - `SESSION_SECRET`: نص سري طويل وعشوائي لتوقيع الجلسات
+   - `APP_ENCRYPTION_KEY`: نص سري طويل لتشفير مفاتيح ZATCA
+4. اضغط **Deploy** — سيعمل النظام مباشرة على رابط مثل `https://your-project.vercel.app` مع جميع الحسابات التجريبية جاهزة للدخول.
 
 ### 2. التثبيت والإعداد
 ```bash

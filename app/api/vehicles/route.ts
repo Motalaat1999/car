@@ -28,10 +28,10 @@ export async function GET(request: NextRequest) {
         ...(search
           ? {
               OR: [
-                { vin: { contains: search } },
-                { plateNumber: { contains: search } },
-                { make: { contains: search } },
-                { model: { contains: search } },
+                { vin: { contains: search, mode: 'insensitive' } },
+                { plateNumber: { contains: search, mode: 'insensitive' } },
+                { make: { contains: search, mode: 'insensitive' } },
+                { model: { contains: search, mode: 'insensitive' } },
               ],
             }
           : {}),
