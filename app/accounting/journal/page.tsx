@@ -24,6 +24,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SearchableCombobox,
+  mapAccountOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatNum } from '@/lib/utils';
 
 export default function JournalEntriesPage() {
@@ -233,25 +237,16 @@ export default function JournalEntriesPage() {
             {lines.map((l, idx) => (
               <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                 <div className="col-span-6">
-                  <Select
+                  <SearchableCombobox
                     value={l.accountCode}
                     onValueChange={(v) =>
                       setLines((prev) =>
                         prev.map((x, i) => (i === idx ? { ...x, accountCode: v } : x))
                       )
                     }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {accounts.map((a) => (
-                        <SelectItem key={a.code} value={a.code}>
-                          {a.code} — {a.nameAr}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={mapAccountOptions(accounts)}
+                    placeholder="ابحث برقم الحساب أو اسمه..."
+                  />
                 </div>
                 <Input
                   className="col-span-3 tabular-nums"

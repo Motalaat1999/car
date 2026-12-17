@@ -10,13 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Table,
   TableBody,
   TableCell,
@@ -24,6 +17,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SearchableCombobox,
+  mapCustomerOptions,
+  mapVehicleOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 
 export default function BankApprovalsPage() {
@@ -42,9 +40,21 @@ export default function BankApprovalsPage() {
     }>
   >([]);
   const [vehicles, setVehicles] = useState<
-    Array<{ id: number; branchId: number; vin: string; make: string; model: string; status: string }>
+    Array<{
+      id: number;
+      branchId: number;
+      vin: string;
+      plateNumber?: string | null;
+      make: string;
+      model: string;
+      year?: number;
+      status: string;
+      branch?: { nameAr: string };
+    }>
   >([]);
-  const [customers, setCustomers] = useState<Array<{ id: number; name: string }>>([]);
+  const [customers, setCustomers] = useState<
+    Array<{ id: number; name: string; phone?: string | null; taxId?: string | null; customerType?: string }>
+  >([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     vehicleId: '',
@@ -78,6 +88,10 @@ export default function BankApprovalsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.vehicleId || !form.customerId) {
+      toast.error('يرجى البحث واختيار المركبة والعميل.');
+      return;
+    }
     const veh = vehicles.find((v) => String(v.id) === form.vehicleId);
     const res = await fetch('/api/bank-approvals', {
       method: 'POST',
@@ -206,39 +220,21 @@ export default function BankApprovalsPage() {
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="space-y-1">
               <Label>المركبة *</Label>
-              <Select
+              <SearchableCombobox
                 value={form.vehicleId}
                 onValueChange={(v) => setForm((f) => ({ ...f, vehicleId: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر المركبة" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={String(v.id)}>
-                      {v.make} {v.model} ({v.vin})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={mapVehicleOptions(vehicles)}
+                placeholder="ابحث برقم الشاسيه (VIN) أو اسم السيارة..."
+              />
             </div>
             <div className="space-y-1">
               <Label>العميل المستفيد *</Label>
-              <Select
+              <SearchableCombobox
                 value={form.customerId}
                 onValueChange={(v) => setForm((f) => ({ ...f, customerId: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر العميل" />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={mapCustomerOptions(customers)}
+                placeholder="ابحث باسم العميل، الجوال، أو الرقم الضريبي..."
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

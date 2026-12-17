@@ -27,6 +27,10 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { JournalPreviewDialog, type JournalPreviewLine } from '@/components/shared/JournalPreviewDialog';
 import { BrandLogo, type CarBrandInfo } from '@/components/shared/BrandLogo';
+import {
+  SearchableCombobox,
+  mapCustomerOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 
 interface VehicleDetail {
@@ -96,7 +100,9 @@ export default function VehicleProfilePage() {
   const { auth, isSalesRep, buildUrl } = useErp();
 
   const [vehicle, setVehicle] = useState<VehicleDetail | null>(null);
-  const [customers, setCustomers] = useState<Array<{ id: number; name: string }>>([]);
+  const [customers, setCustomers] = useState<
+    Array<{ id: number; name: string; phone?: string | null; taxId?: string | null; customerType?: string }>
+  >([]);
   const [loading, setLoading] = useState(true);
 
   // Action Modals
@@ -199,6 +205,10 @@ export default function VehicleProfilePage() {
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!depositForm.customerId) {
+      toast.error('يرجى البحث واختيار العميل.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/deposits', {
@@ -549,21 +559,12 @@ export default function VehicleProfilePage() {
           <form onSubmit={handleDepositSubmit} className="space-y-4">
             <div className="space-y-1">
               <Label>العميل *</Label>
-              <Select
+              <SearchableCombobox
                 value={depositForm.customerId}
                 onValueChange={(v) => setDepositForm((f) => ({ ...f, customerId: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر العميل" />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={mapCustomerOptions(customers)}
+                placeholder="ابحث باسم العميل، الجوال، أو الرقم الضريبي..."
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

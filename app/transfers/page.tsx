@@ -29,6 +29,10 @@ import {
   JournalPreviewDialog,
   type JournalPreviewLine,
 } from '@/components/shared/JournalPreviewDialog';
+import {
+  SearchableCombobox,
+  mapVehicleOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 
 interface TransferRow {
@@ -402,21 +406,12 @@ export default function TransfersPage() {
           <div className="space-y-4">
             <div className="space-y-1">
               <Label>السيارة المتاحة *</Label>
-              <Select
+              <SearchableCombobox
                 value={dispatchForm.vehicleId}
                 onValueChange={(v) => setDispatchForm((f) => ({ ...f, vehicleId: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر السيارة" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={String(v.id)}>
-                      {v.make} {v.model} ({v.vin}) — [{v.branch.nameAr}]
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={mapVehicleOptions(vehicles)}
+                placeholder="ابحث برقم الشاسيه (VIN) أو اسم السيارة..."
+              />
             </div>
             <div className="space-y-1">
               <Label>الفرع المستلم *</Label>

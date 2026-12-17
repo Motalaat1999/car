@@ -1,18 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { BrandLogo, type CarBrandInfo } from './BrandLogo';
+import { SearchableCombobox, type ComboboxOption } from './SearchableCombobox';
 
 interface BrandSelectProps {
   brandId: string;
@@ -52,7 +46,18 @@ export function BrandSelect({ brandId, make, onChange }: BrandSelectProps) {
     return () => clearTimeout(timer);
   }, [loadBrands]);
 
-  const selectedBrand = brands.find((b) => String(b.id) === brandId) || null;
+  const brandOptions: ComboboxOption[] = useMemo(
+    () =>
+      brands.map((b) => ({
+        value: String(b.id),
+        label: b.nameAr,
+        sublabel: b.country ? `${b.nameEn} • ${b.country}` : b.nameEn,
+        keywords: [b.nameAr, b.nameEn, b.slug, b.country].filter(Boolean).join(' '),
+        icon: <BrandLogo brand={b} size="xs" />,
+      })),
+    [brands]
+  );
+
   const selectValue = customMode ? CUSTOM_OPTION : brandId;
 
   const handleSelectChange = (val: string) => {
@@ -113,35 +118,18 @@ export function BrandSelect({ brandId, make, onChange }: BrandSelectProps) {
         </button>
       </div>
 
-      <div className="flex items-center gap-2.5">
-        <BrandLogo brand={selectedBrand} make={make} size="sm" />
-        <div className="flex-1 min-w-0">
-          <Select value={selectValue} onValueChange={handleSelectChange}>
-            <SelectTrigger>
-              <SelectValue placeholder="اختر الماركة من قاعدة البيانات..." />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {brands.map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  <span className="inline-flex items-center gap-2">
-                    <BrandLogo brand={b} size="xs" />
-                    <span className="font-medium">{b.nameAr}</span>
-                    <span className="text-[11px] text-slate-400">({b.nameEn})</span>
-                  </span>
-                </SelectItem>
-              ))}
-              <SelectItem value={CUSTOM_OPTION}>ماركة أخرى (إدخال يدوي)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {selectedBrand && !customMode && (
-        <div className="text-[11px] text-slate-500 flex items-center gap-2 px-1">
-          <span>{selectedBrand.nameEn}</span>
-          {selectedBrand.country && <span>• {selectedBrand.country}</span>}
-        </div>
-      )}
+      <SearchableCombobox
+        value={selectValue}
+        onValueChange={handleSelectChange}
+        options={brandOptions}
+        placeholder="ابحث باسم الماركة بالعربي أو الإنجليزي (مثال: تويوتا، Toyota)..."
+        emptyText="لم يتم العثور على ماركة مطابقة."
+        actionOption={{
+          value: CUSTOM_OPTION,
+          label: 'ماركة أخرى (إدخال يدوي)',
+          sublabel: 'كتابة اسم الشركة يدوياً دون إضافتها للقائمة',
+        }}
+      />
 
       {customMode && (
         <Input

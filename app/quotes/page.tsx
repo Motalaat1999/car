@@ -10,13 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Table,
   TableBody,
   TableCell,
@@ -24,6 +17,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  SearchableCombobox,
+  mapVehicleOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 
 export default function QuotesPage() {
@@ -42,7 +39,17 @@ export default function QuotesPage() {
     }>
   >([]);
   const [vehicles, setVehicles] = useState<
-    Array<{ id: number; branchId: number; vin: string; make: string; model: string; status: string }>
+    Array<{
+      id: number;
+      branchId: number;
+      vin: string;
+      plateNumber?: string | null;
+      make: string;
+      model: string;
+      year?: number;
+      status: string;
+      branch?: { nameAr: string };
+    }>
   >([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
@@ -73,6 +80,10 @@ export default function QuotesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.vehicleId) {
+      toast.error('يرجى البحث واختيار المركبة.');
+      return;
+    }
     const veh = vehicles.find((v) => String(v.id) === form.vehicleId);
     const res = await fetch('/api/quotes', {
       method: 'POST',
@@ -171,21 +182,12 @@ export default function QuotesPage() {
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="space-y-1">
               <Label>المركبة *</Label>
-              <Select
+              <SearchableCombobox
                 value={form.vehicleId}
                 onValueChange={(v) => setForm((f) => ({ ...f, vehicleId: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر سيارة متاحة" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={String(v.id)}>
-                      {v.make} {v.model} ({v.vin})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={mapVehicleOptions(vehicles)}
+                placeholder="ابحث برقم الشاسيه (VIN) أو اسم السيارة..."
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">

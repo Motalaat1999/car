@@ -31,6 +31,11 @@ import {
   JournalPreviewDialog,
   type JournalPreviewLine,
 } from '@/components/shared/JournalPreviewDialog';
+import {
+  SearchableCombobox,
+  mapCustomerOptions,
+  mapVehicleOptions,
+} from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 import { generateQRImageDataUrl } from '@/lib/qr';
 
@@ -204,7 +209,8 @@ export default function SalesInvoiceBuilderPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             vehicleId: selectedVehicle.id,
-            customerId: customerId ? parseInt(customerId, 10) : null,
+            customerId:
+              customerId && customerId !== 'NEW_INLINE' ? parseInt(customerId, 10) : null,
             customerTaxId: inlineCustomerTaxId || null,
             salePrice,
             vatScheme: effectiveVatScheme,
@@ -247,9 +253,16 @@ export default function SalesInvoiceBuilderPage() {
         body: JSON.stringify({
           branchId: selectedVehicle.branchId,
           vehicleId: selectedVehicle.id,
-          customerId: customerId ? parseInt(customerId, 10) : null,
-          customerName: customerId ? undefined : inlineCustomerName || 'عميل نقدي',
-          customerTaxId: customerId ? undefined : inlineCustomerTaxId || null,
+          customerId:
+            customerId && customerId !== 'NEW_INLINE' ? parseInt(customerId, 10) : null,
+          customerName:
+            customerId && customerId !== 'NEW_INLINE'
+              ? undefined
+              : inlineCustomerName || 'عميل نقدي',
+          customerTaxId:
+            customerId && customerId !== 'NEW_INLINE'
+              ? undefined
+              : inlineCustomerTaxId || null,
           paymentMethod,
           cashAccountId: cashAccountId ? parseInt(cashAccountId, 10) : null,
           salePrice,
@@ -325,18 +338,12 @@ export default function SalesInvoiceBuilderPage() {
           <CardContent className="space-y-5">
             <div className="space-y-1.5">
               <Label>المركبة (المتاحة أو المحجوزة) *</Label>
-              <Select value={vehicleId} onValueChange={handleVehicleChange}>
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر السيارة برقم الهيكل VIN" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={String(v.id)}>
-                      {v.make} {v.model} ({v.year}) — {v.vin} [{v.branch.nameAr}]
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableCombobox
+                value={vehicleId}
+                onValueChange={handleVehicleChange}
+                options={mapVehicleOptions(vehicles)}
+                placeholder="ابحث برقم الشاسيه (VIN) أو اسم السيارة أو اللوحة..."
+              />
             </div>
 
             {activeDepositAmount > 0 && (
@@ -355,19 +362,17 @@ export default function SalesInvoiceBuilderPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>العميل أو جهة التمويل</Label>
-                <Select value={customerId} onValueChange={setCustomerId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="عميل مسجل أو جديد..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NEW_INLINE">+ إدخال عميل سريع</SelectItem>
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name} {c.taxId ? `(${c.taxId})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableCombobox
+                  value={customerId}
+                  onValueChange={setCustomerId}
+                  options={mapCustomerOptions(customers)}
+                  placeholder="ابحث باسم العميل، الجوال، أو الرقم الضريبي..."
+                  actionOption={{
+                    value: 'NEW_INLINE',
+                    label: '+ إدخال عميل سريع / عميل نقدي',
+                    sublabel: 'كتابة الاسم والرقم الضريبي مباشرة دون اختيار عميل مسجل',
+                  }}
+                />
               </div>
 
               <div className="space-y-1.5">

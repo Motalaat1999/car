@@ -27,6 +27,10 @@ import {
 } from '@/components/ui/table';
 import { formatSAR } from '@/lib/utils';
 import { BrandSelect } from '@/components/shared/BrandSelect';
+import {
+  SearchableCombobox,
+  mapCustomerOptions,
+} from '@/components/shared/SearchableCombobox';
 
 export default function ConsignmentPage() {
   const { auth, activeBranchId, isSalesRep, buildUrl } = useErp();
@@ -45,7 +49,9 @@ export default function ConsignmentPage() {
       consignor?: { name: string } | null;
     }>
   >([]);
-  const [customers, setCustomers] = useState<Array<{ id: number; name: string }>>([]);
+  const [customers, setCustomers] = useState<
+    Array<{ id: number; name: string; phone?: string | null; taxId?: string | null; customerType?: string }>
+  >([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     branchId: '',
@@ -233,21 +239,12 @@ export default function ConsignmentPage() {
               </div>
               <div className="space-y-1">
                 <Label>مالك السيارة (من الأطراف)</Label>
-                <Select
+                <SearchableCombobox
                   value={form.consignorId}
                   onValueChange={(v) => setForm((f) => ({ ...f, consignorId: v }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="اختر المالك" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  options={mapCustomerOptions(customers)}
+                  placeholder="ابحث باسم المالك أو الجوال..."
+                />
               </div>
               <div className="space-y-1">
                 <Label>قيمة العمولة (ر.س أو %)</Label>
