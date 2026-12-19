@@ -6,6 +6,8 @@ import {
   previewJournalLinesWithNames,
 } from '@/lib/accounting/AccountingService';
 import { Acc } from '@/lib/accounting/constants';
+import { roundMoney, toDec } from '@/lib/money';
+import { type JournalLineInput } from '@/lib/accounting/AccountingService';
 
 export async function POST(request: NextRequest) {
   try {
@@ -49,7 +51,95 @@ export async function POST(request: NextRequest) {
       activeDepositAmount: activeDeposit?.amount ?? 0,
     });
 
-    const preview = await previewJournalLinesWithNames(calc.lines);
+    let addOnsSubtotal = toDec(0);
+    let addOnsVat = toDec(0);
+    const extraLines: JournalLineInput[] = [];
+    if (Array.isArray(body.addOns) && body.addOns.length > 0) {
+      const productIds = body.addOns
+        .map((a: { productId?: number }) => Number(a.productId))
+        .filter((id: number) => Number.isInteger(id) && id > 0);
+      const products = await prisma.addOnProduct.findMany({
+        where: { id: { in: productIds }, isActive: true },
+      });
+      const productMap = new Map(products.map((p) => [p.id, p]));
+      for (const item of body.addOns as Array<{ productId: number; price?: number }>) {
+        const prod = productMap.get(Number(item.productId));
+        if (!prod) continue;
+        const price = roundMoney(item.price !== undefined ? item.price : prod.defaultPrice);
+        const vatAmt = roundMoney(price.times(prod.vatRate));
+        addOnsSubtotal = addOnsSubtotal.plus(price);
+        addOnsVat = addOnsVat.plus(vatAmt);
+        extraLines.push({
+          accountCode: prod.accountCode || Acc.AddOnAndFiRevenue,
+          credit: price,
+          description: `إضافة/تمويل: ${prod.nameAr}`,
+        });
+        if (vatAmt.gt(0)) {
+          extraLines.push({
+            accountCode: Acc.VATOutput,
+            credit: vatAmt,
+            description: `ضريبة إضافة: ${prod.nameAr}`,
+          });
+        }
+      }
+    }
+
+    let tradeInValue = toDec(0);
+    if (body.tradeInAppraisalId) {
+      const appraisal = await prisma.tradeInAppraisal.findFirst({
+        where: {
+          id: Number(body.tradeInAppraisalId),
+          branchId: vehicle.branchId,
+          status: 'APPROVED',
+        },
+      });
+      if (appraisal) {
+        tradeInValue = roundMoney(appraisal.approvedValue ?? appraisal.estimatedValue);
+        extraLines.push({
+          accountCode: Acc.UsedInventory,
+          debit: tradeInValue,
+          description: `سيارة استبدال ${appraisal.make} ${appraisal.model} (${appraisal.vin})`,
+        });
+      }
+    }
+
+    const addOnsTotal = roundMoney(addOnsSubtotal.plus(addOnsVat));
+    const combinedSubtotal = roundMoney(calc.subtotal.plus(addOnsSubtotal));
+    const combinedVat = roundMoney(calc.vatAmount.plus(addOnsVat));
+    const combinedTotal = roundMoney(calc.totalAmount.plus(addOnsTotal));
+    const netCashAdjustment = roundMoney(addOnsTotal.minus(tradeInValue));
+
+    const adjustedLines: JournalLineInput[] = calc.lines.map((line) => ({ ...line }));
+    if (!netCashAdjustment.eq(0)) {
+      const targetDebitAccount =
+        body.paymentMethod === 'FINANCING'
+          ? Acc.FinanceReceivable
+          : body.paymentMethod === 'CREDIT'
+          ? Acc.AR
+          : body.paymentMethod === 'BANK_TRANSFER'
+          ? Acc.Bank
+          : Acc.Cash;
+      const receivableIdx = adjustedLines.findIndex(
+        (l) => l.accountCode === targetDebitAccount && l.debit && toDec(l.debit).gt(0)
+      );
+      if (receivableIdx >= 0) {
+        const nextAmt = roundMoney(toDec(adjustedLines[receivableIdx].debit!).plus(netCashAdjustment));
+        if (nextAmt.gt(0)) {
+          adjustedLines[receivableIdx].debit = nextAmt;
+        } else {
+          adjustedLines.splice(receivableIdx, 1);
+        }
+      } else if (netCashAdjustment.gt(0)) {
+        adjustedLines.unshift({
+          accountCode: targetDebitAccount,
+          debit: netCashAdjustment,
+          description: 'تحصيل صافي الإضافات والتمويل',
+        });
+      }
+    }
+    adjustedLines.push(...extraLines);
+
+    const preview = await previewJournalLinesWithNames(adjustedLines);
 
     // Strip cost/COGS lines if SALES_REP
     const visibleLines =
@@ -62,13 +152,19 @@ export async function POST(request: NextRequest) {
           )
         : preview.lines;
 
+    const netPayableAfterDeposit = roundMoney(
+      combinedTotal.minus(calc.depositApplied).minus(tradeInValue)
+    );
+
     return NextResponse.json({
-      subtotal: calc.subtotal.toFixed(2),
+      subtotal: combinedSubtotal.toFixed(2),
       vatRate: calc.vatRate.toFixed(2),
-      vatAmount: calc.vatAmount.toFixed(2),
-      totalAmount: calc.totalAmount.toFixed(2),
+      vatAmount: combinedVat.toFixed(2),
+      totalAmount: combinedTotal.toFixed(2),
       depositApplied: calc.depositApplied.toFixed(2),
-      netPayableAfterDeposit: calc.netPayableAfterDeposit.toFixed(2),
+      tradeInApplied: tradeInValue.toFixed(2),
+      addOnsTotal: addOnsTotal.toFixed(2),
+      netPayableAfterDeposit: (netPayableAfterDeposit.gt(0) ? netPayableAfterDeposit : toDec(0)).toFixed(2),
       zatcaSubType: calc.zatcaSubType,
       ...(roleAtBranch !== 'SALES_REP'
         ? {

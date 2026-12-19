@@ -83,6 +83,21 @@ export async function POST(request: NextRequest) {
       (best, a) => ((rolePriority[a.role] ?? 0) > (rolePriority[best] ?? 0) ? a.role : best),
       'SALES_REP'
     );
+
+    // Optional hard enforcement of 2FA for privileged financial/admin roles when ENFORCE_STAFF_2FA=true
+    if (
+      process.env.ENFORCE_STAFF_2FA === 'true' &&
+      (highestRole === 'SUPER_ADMIN' || highestRole === 'ACCOUNTANT') &&
+      !user.totpEnabled
+    ) {
+      return NextResponse.json(
+        {
+          error: 'يتطلب هذا الدور تفعيل المصادقة الثنائية (2FA) قبل تسجيل الدخول.',
+          mustEnable2FA: true,
+        },
+        { status: 403 }
+      );
+    }
     const allowedBranchIds = activeAccesses.map((a) => a.branchId);
     const ttlSeconds = 60 * 60 * 24 * 7;
     const jti = crypto.randomUUID();

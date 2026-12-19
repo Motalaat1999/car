@@ -10,7 +10,7 @@ import {
   getPaginationRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { Copy, ExternalLink, Plus, Search } from 'lucide-react';
+import { Camera, Copy, ExternalLink, Plus, Search, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Button } from '@/components/ui/button';
@@ -42,6 +42,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { BrandLogo, type CarBrandInfo } from '@/components/shared/BrandLogo';
 import { BrandSelect } from '@/components/shared/BrandSelect';
+import { VinScannerDialog } from '@/components/vehicles/VinScannerDialog';
 import { formatSAR } from '@/lib/utils';
 
 interface VehicleRow {
@@ -75,6 +76,8 @@ export default function VehiclesInventoryPage() {
   const [globalFilter, setGlobalFilter] = useState('');
 
   const [openAdd, setOpenAdd] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [decodingVin, setDecodingVin] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     branchId: '',
@@ -115,6 +118,35 @@ export default function VehiclesInventoryPage() {
       setForm((f) => ({ ...f, branchId: String(auth.branches[0].branchId) }));
     }
   }, [activeBranchId, auth]);
+
+  const handleDecodeVin = async (overrideVin?: string) => {
+    const targetVin = (overrideVin ?? form.vin).trim().toUpperCase();
+    if (targetVin.length !== 17) {
+      toast.error('يرجى إدخال رقم VIN مكون من 17 خانة لفك التشفير.');
+      return;
+    }
+    setDecodingVin(true);
+    try {
+      const res = await fetch(`/api/vehicles/decode-vin?vin=${encodeURIComponent(targetVin)}`);
+      const d = await res.json();
+      if (!res.ok) {
+        toast.error(d.error || 'تعذر فك تشفير VIN');
+        return;
+      }
+      setForm((f) => ({
+        ...f,
+        vin: targetVin,
+        make: d.make || f.make,
+        model: d.model || f.model,
+        year: d.year || f.year,
+      }));
+      toast.success('تم استيراد بيانات المركبة من NHTSA بنجاح');
+    } catch {
+      toast.error('تعذر الاتصال بخدمة فك التشفير');
+    } finally {
+      setDecodingVin(false);
+    }
+  };
 
   const filteredData = useMemo(() => {
     return vehicles.filter((v) => {
@@ -334,13 +366,35 @@ export default function VehiclesInventoryPage() {
                   </div>
                   <div className="space-y-1">
                     <Label>رقم الهيكل (VIN) *</Label>
-                    <Input
-                      required
-                      dir="ltr"
-                      className="font-mono uppercase"
-                      value={form.vin}
-                      onChange={(e) => setForm((f) => ({ ...f, vin: e.target.value }))}
-                    />
+                    <div className="flex gap-1.5">
+                      <Input
+                        required
+                        dir="ltr"
+                        className="font-mono uppercase"
+                        value={form.vin}
+                        onChange={(e) => setForm((f) => ({ ...f, vin: e.target.value }))}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        title="مسح VIN بالكاميرا"
+                        onClick={() => setScannerOpen(true)}
+                      >
+                        <Camera className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={decodingVin || form.vin.trim().length < 17}
+                        onClick={() => void handleDecodeVin()}
+                        title="استيراد الماركة والموديل والسنة تلقائياً عبر NHTSA"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {decodingVin ? '...' : 'فك VIN'}
+                      </Button>
+                    </div>
                   </div>
                   <div className="sm:col-span-2">
                     <BrandSelect
@@ -583,6 +637,14 @@ export default function VehiclesInventoryPage() {
           )}
         </CardContent>
       </Card>
+      <VinScannerDialog
+        open={scannerOpen}
+        onOpenChange={setScannerOpen}
+        onDetected={(vin) => {
+          setForm((f) => ({ ...f, vin }));
+          if (vin.length === 17) void handleDecodeVin(vin);
+        }}
+      />
     </div>
   );
 }

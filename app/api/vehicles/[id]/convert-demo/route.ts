@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 
 export async function POST(
   request: NextRequest,
@@ -42,6 +43,16 @@ export async function POST(
 
       return res;
     });
+
+    void dispatchWebhookEvent('vehicle.published', {
+      vehicleId: updated.id,
+      vin: updated.vin,
+      make: updated.make,
+      model: updated.model,
+      year: updated.year,
+      branchId: updated.branchId,
+      convertedFromDemo: true,
+    }).catch(() => {});
 
     return NextResponse.json(updated);
   } catch (error) {

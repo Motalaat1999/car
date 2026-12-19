@@ -18,6 +18,7 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  Globe,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -60,6 +61,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 
 interface NavItem {
+  key: string;
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -67,115 +69,131 @@ interface NavItem {
 }
 
 interface NavGroup {
+  key: string;
   title: string;
   items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
+    key: 'groupMain',
     title: 'الرئيسية',
-    items: [{ label: 'لوحة التحكم', href: '/', icon: LayoutDashboard }],
+    items: [{ key: 'dashboard', label: 'لوحة التحكم', href: '/', icon: LayoutDashboard }],
   },
   {
+    key: 'groupInventory',
     title: 'المخزون والعمليات',
     items: [
-      { label: 'السيارات VIN', href: '/vehicles', icon: Car },
+      { key: 'vehicles', label: 'السيارات VIN', href: '/vehicles', icon: Car },
       {
+        key: 'purchases',
         label: 'المشتريات',
         href: '/purchases',
         icon: PackagePlus,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
-      { label: 'سيارات الأمانة', href: '/consignment', icon: ShoppingBag },
-      { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
-      { label: 'تتبع المفاتيح والعرض', href: '/keys', icon: KeyRound },
-      { label: 'أوامر الشراء', href: '/purchase-orders', icon: ClipboardList, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'التكلفة الواصلة', href: '/landed-costs', icon: Ship, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'قطع الغيار والإكسسوارات', href: '/parts', icon: Package },
-      { label: 'ذكاء المخزون الراكد', href: '/analytics', icon: BarChart3, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'consignment', label: 'سيارات الأمانة', href: '/consignment', icon: ShoppingBag },
+      { key: 'transfers', label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
+      { key: 'keys', label: 'تتبع المفاتيح والعرض', href: '/keys', icon: KeyRound },
+      { key: 'purchaseOrders', label: 'أوامر الشراء', href: '/purchase-orders', icon: ClipboardList, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'landedCosts', label: 'التكلفة الواصلة', href: '/landed-costs', icon: Ship, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'parts', label: 'قطع الغيار والإكسسوارات', href: '/parts', icon: Package },
+      { key: 'analytics', label: 'ذكاء المخزون الراكد', href: '/analytics', icon: BarChart3, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
     ],
   },
   {
+    key: 'groupSales',
     title: 'المبيعات والعملاء',
     items: [
-      { label: 'العملاء المحتملون (CRM)', href: '/crm', icon: UserPlus },
-      { label: 'المناديب والأهداف', href: '/sales-reps', icon: Award },
-      { label: 'الاستبدال (Trade-In)', href: '/trade-ins', icon: ArrowLeftRight },
-      { label: 'المعرض الرقمي', href: '/showroom', icon: Store },
-      { label: 'عروض الأسعار', href: '/quotes', icon: FileText },
-      { label: 'سندات العربون', href: '/deposits', icon: Receipt },
-      { label: 'التعميدات البنكية', href: '/bank-approvals', icon: Landmark },
-      { label: 'الفواتير والمبيعات', href: '/sales', icon: BadgeDollarSign },
-      { label: 'الأطراف (العملاء والموردون)', href: '/parties', icon: Users },
+      { key: 'crm', label: 'العملاء المحتملون (CRM)', href: '/crm', icon: UserPlus },
+      { key: 'salesReps', label: 'المناديب والأهداف', href: '/sales-reps', icon: Award },
+      { key: 'tradeIns', label: 'الاستبدال (Trade-In)', href: '/trade-ins', icon: ArrowLeftRight },
+      { key: 'showroom', label: 'المعرض الرقمي', href: '/showroom', icon: Store },
+      { key: 'quotes', label: 'عروض الأسعار', href: '/quotes', icon: FileText },
+      { key: 'deposits', label: 'سندات العربون', href: '/deposits', icon: Receipt },
+      { key: 'bankApprovals', label: 'التعميدات البنكية', href: '/bank-approvals', icon: Landmark },
+      { key: 'sales', label: 'الفواتير والمبيعات', href: '/sales', icon: BadgeDollarSign },
+      { key: 'parties', label: 'الأطراف (العملاء والموردون)', href: '/parties', icon: Users },
     ],
   },
   {
+    key: 'groupAccounting',
     title: 'المحاسبة والمالية',
     items: [
       {
+        key: 'accounts',
         label: 'شجرة الحسابات',
         href: '/accounting/accounts',
         icon: BookOpen,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'journal',
         label: 'القيود اليومية',
         href: '/accounting/journal',
         icon: FileSpreadsheet,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'cash',
         label: 'الصناديق والبنوك',
         href: '/accounting/cash',
         icon: Wallet,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
-      { label: 'المصروفات التشغيلية', href: '/accounting/expenses', icon: Receipt, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'السندات (قبض/صرف)', href: '/accounting/vouchers', icon: FileSpreadsheet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'العُهد النقدية', href: '/accounting/custodies', icon: Wallet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'الأصول الثابتة', href: '/fixed-assets', icon: Building2, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'الشيكات المؤجلة', href: '/checks', icon: Banknote, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'عمولات المناديب', href: '/accounting/commissions', icon: Award },
+      { key: 'expenses', label: 'المصروفات التشغيلية', href: '/accounting/expenses', icon: Receipt, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'vouchers', label: 'السندات (قبض/صرف)', href: '/accounting/vouchers', icon: FileSpreadsheet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'custodies', label: 'العُهد النقدية', href: '/accounting/custodies', icon: Wallet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'fixedAssets', label: 'الأصول الثابتة', href: '/fixed-assets', icon: Building2, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'checks', label: 'الشيكات المؤجلة', href: '/checks', icon: Banknote, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'commissions', label: 'عمولات المناديب', href: '/accounting/commissions', icon: Award },
     ],
   },
   {
+    key: 'groupHr',
     title: 'الموارد البشرية والحوكمة',
     items: [
-      { label: 'الموظفون والرواتب', href: '/hr', icon: Users, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
-      { label: 'الموافقات والحوكمة', href: '/approvals', icon: ShieldAlert, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER'] },
-      { label: 'الأدوار المخصصة', href: '/admin/roles', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
-      { label: 'الأمان و2FA والجلسات', href: '/admin/security', icon: Lock },
-      { label: 'التكامل والزكاة والإقفال', href: '/admin/integrations', icon: Plug, roles: ['SUPER_ADMIN', 'ACCOUNTANT'] },
+      { key: 'hr', label: 'الموظفون والرواتب', href: '/hr', icon: Users, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { key: 'approvals', label: 'الموافقات والحوكمة', href: '/approvals', icon: ShieldAlert, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER'] },
+      { key: 'roles', label: 'الأدوار المخصصة', href: '/admin/roles', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
+      { key: 'security', label: 'الأمان و2FA والجلسات', href: '/admin/security', icon: Lock },
+      { key: 'integrations', label: 'التكامل والزكاة والإقفال', href: '/admin/integrations', icon: Plug, roles: ['SUPER_ADMIN', 'ACCOUNTANT'] },
     ],
   },
   {
+    key: 'groupTax',
     title: 'الزكاة والتقارير',
     items: [
       {
+        key: 'zatca',
         label: 'مركز ZATCA',
         href: '/zatca',
         icon: ShieldCheck,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'vat',
         label: 'الإقرار الضريبي',
         href: '/vat',
         icon: FileCheck2,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'reports',
         label: 'القوائم المالية',
         href: '/reports',
         icon: BarChart3,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'specializedReports',
         label: 'التقارير التخصصية',
         href: '/reports/specialized',
         icon: BarChart3,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
       {
+        key: 'branches',
         label: 'إدارة الفروع والصلاحيات',
         href: '/admin/branches',
         icon: Building2,
@@ -201,6 +219,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeBranchId,
     setActiveBranchId,
     effectiveRole,
+    locale,
+    setLocale,
+    t,
     logout,
     buildUrl,
   } = useErp();
@@ -314,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div>
                 <div className="text-sm font-bold text-slate-900 leading-tight">AutoERP</div>
-                <div className="text-[11px] text-slate-500">إدارة المعارض متعددة الفروع</div>
+                <div className="text-[11px] text-slate-500">{t('subtitle', 'إدارة المعارض متعددة الفروع')}</div>
               </div>
             </div>
           )}
@@ -345,14 +366,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             if (visibleItems.length === 0) return null;
 
             return (
-              <div key={group.title} className="space-y-1">
+              <div key={group.key} className="space-y-1">
                 {!collapsed && (
                   <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400">
-                    {group.title}
+                    {t(group.key, group.title)}
                   </div>
                 )}
                 {visibleItems.map((item) => {
                   const Icon = item.icon;
+                  const label = t(item.key, item.label);
                   const isActive =
                     item.href === '/'
                       ? pathname === '/'
@@ -363,7 +385,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       key={item.href}
                       href={linkHref(item.href)}
                       onClick={() => setMobileOpen(false)}
-                      title={collapsed ? item.label : undefined}
+                      title={collapsed ? label : undefined}
                       className={cn(
                         'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                         isActive
@@ -373,7 +395,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
+                      {!collapsed && <span className="truncate">{label}</span>}
                     </Link>
                   );
                 })}
@@ -453,11 +475,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5" />
-                <span className="text-xs">بحث برقم VIN، عميل، فاتورة...</span>
+                <span className="text-xs">{t('searchHint', 'بحث برقم VIN، عميل، فاتورة...')}</span>
               </span>
               <kbd className="hidden sm:inline-flex items-center rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-mono text-slate-500">
                 Ctrl+K
               </kbd>
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}
+              className="gap-1.5 text-xs"
+              title="تبديل اللغة / Switch Language"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>{locale === 'ar' ? 'EN' : 'عربي'}</span>
             </Button>
 
             <Link href={linkHref('/zatca')}>
@@ -476,6 +509,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
+
+        {(effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'ACCOUNTANT') &&
+          auth.totpEnabled === false &&
+          pathname !== '/admin/security' && (
+            <div className="no-print bg-amber-50 border-b border-amber-200 px-4 lg:px-6 py-2 flex items-center justify-between gap-3 text-xs text-amber-900">
+              <span>
+                تنبيه أمني: المصادقة الثنائية (2FA) غير مفعّلة لحسابك ({effectiveRole}). يُوصى بتفعيلها لحماية العمليات المالية.
+              </span>
+              <Link
+                href={linkHref('/admin/security')}
+                className="font-semibold underline hover:text-amber-700 shrink-0"
+              >
+                تفعيل 2FA الآن
+              </Link>
+            </div>
+          )}
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">{children}</main>
       </div>

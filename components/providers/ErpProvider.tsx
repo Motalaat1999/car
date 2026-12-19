@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { UserRole } from '@/lib/auth';
+import { getDirection, MESSAGES, type AppLocale } from '@/lib/i18n/messages';
 
 export interface BranchInfo {
   branchId: number;
@@ -21,6 +22,7 @@ export interface AuthState {
   highestRole: UserRole;
   allowedBranchIds: number[];
   branches: BranchInfo[];
+  totpEnabled?: boolean;
 }
 
 interface ErpContextValue {
@@ -30,6 +32,10 @@ interface ErpContextValue {
   setActiveBranchId: (branchId: string) => void;
   effectiveRole: UserRole;
   isSalesRep: boolean;
+  locale: AppLocale;
+  dir: 'rtl' | 'ltr';
+  setLocale: (locale: AppLocale) => void;
+  t: (key: string, fallback?: string) => string;
   refreshAuth: () => Promise<void>;
   logout: () => Promise<void>;
   buildUrl: (path: string, extraParams?: Record<string, string>) => string;
@@ -40,9 +46,37 @@ const ErpContext = createContext<ErpContextValue | null>(null);
 export function ErpProvider({ children }: { children: React.ReactNode }) {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [locale, setLocaleState] = useState<AppLocale>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem('autoerp_locale');
+      if (saved === 'en' || saved === 'ar') return saved;
+    }
+    return 'ar';
+  });
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+
+  const dir = getDirection(locale);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = locale;
+      document.documentElement.dir = dir;
+    }
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('autoerp_locale', locale);
+    }
+  }, [locale, dir]);
+
+  const setLocale = useCallback((next: AppLocale) => {
+    setLocaleState(next);
+  }, []);
+
+  const t = useCallback(
+    (key: string, fallback?: string) => MESSAGES[locale]?.[key] ?? fallback ?? key,
+    [locale]
+  );
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -158,6 +192,10 @@ export function ErpProvider({ children }: { children: React.ReactNode }) {
         setActiveBranchId,
         effectiveRole,
         isSalesRep: effectiveRole === 'SALES_REP',
+        locale,
+        dir,
+        setLocale,
+        t,
         refreshAuth,
         logout,
         buildUrl,

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
-import { AlertCircle, CheckCircle2, FileText, Printer, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, MessageCircle, Printer, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,8 @@ import {
 } from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
 import { generateQRImageDataUrl } from '@/lib/qr';
+import { PrintA4Template } from '@/components/print/DocumentPrintTemplates';
+import { buildWhatsAppLink } from '@/lib/notifications/whatsapp';
 
 interface VehicleOption {
   id: number;
@@ -62,6 +64,29 @@ interface CustomerOption {
   phone: string | null;
 }
 
+interface AddOnOption {
+  id: number;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  defaultPrice: string;
+  vatRate: string;
+  isActive: boolean;
+}
+
+interface TradeInOption {
+  id: number;
+  branchId: number;
+  vin: string;
+  make: string;
+  model: string;
+  year: number;
+  status: string;
+  estimatedValue: string;
+  approvedValue: string | null;
+  customer?: { id: number; name: string };
+}
+
 interface InvoiceRecord {
   id: number;
   branchId: number;
@@ -78,7 +103,7 @@ interface InvoiceRecord {
   depositApplied: string;
   issueDate: string;
   branch: { nameAr: string };
-  customer?: { name: string; taxId?: string | null } | null;
+  customer?: { name: string; taxId?: string | null; phone?: string | null } | null;
   vehicle?: { vin: string; make: string; model: string; year: number } | null;
 }
 
@@ -93,6 +118,10 @@ export default function SalesInvoiceBuilderPage() {
   const [cashAccounts, setCashAccounts] = useState<
     Array<{ id: number; branchId: number; nameAr: string; type: string }>
   >([]);
+  const [addOnProducts, setAddOnProducts] = useState<AddOnOption[]>([]);
+  const [tradeIns, setTradeIns] = useState<TradeInOption[]>([]);
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState<number[]>([]);
+  const [tradeInAppraisalId, setTradeInAppraisalId] = useState('');
 
   const [vehicleId, setVehicleId] = useState(preselectedVehicleId);
   const [customerId, setCustomerId] = useState('');
@@ -109,6 +138,8 @@ export default function SalesInvoiceBuilderPage() {
     vatAmount: string;
     totalAmount: string;
     depositApplied: string;
+    tradeInApplied?: string;
+    addOnsTotal?: string;
     netPayableAfterDeposit: string;
     zatcaSubType: string;
     journalPreview: {
@@ -120,14 +151,17 @@ export default function SalesInvoiceBuilderPage() {
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
+  const [contractInvoice, setContractInvoice] = useState<InvoiceRecord | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
 
   const loadAll = useCallback(async () => {
-    const [vRes, cRes, iRes, caRes] = await Promise.all([
+    const [vRes, cRes, iRes, caRes, aoRes, tiRes] = await Promise.all([
       fetch(buildUrl('/api/vehicles'), { cache: 'no-store' }),
       fetch(buildUrl('/api/customers'), { cache: 'no-store' }),
       fetch(buildUrl('/api/invoices'), { cache: 'no-store' }),
       fetch(buildUrl('/api/cash-accounts'), { cache: 'no-store' }),
+      fetch('/api/addons', { cache: 'no-store' }),
+      fetch(buildUrl('/api/trade-ins'), { cache: 'no-store' }),
     ]);
     if (vRes.ok) {
       const allVehs: VehicleOption[] = await vRes.json();
@@ -149,6 +183,14 @@ export default function SalesInvoiceBuilderPage() {
     if (cRes.ok) setCustomers(await cRes.json());
     if (iRes.ok) setInvoices(await iRes.json());
     if (caRes.ok) setCashAccounts(await caRes.json());
+    if (aoRes.ok) {
+      const aos: AddOnOption[] = await aoRes.json();
+      setAddOnProducts(aos.filter((a) => a.isActive));
+    }
+    if (tiRes.ok) {
+      const tis: TradeInOption[] = await tiRes.json();
+      setTradeIns(tis.filter((t) => t.status === 'APPROVED'));
+    }
   }, [buildUrl, preselectedVehicleId]);
 
   useEffect(() => {
@@ -198,6 +240,17 @@ export default function SalesInvoiceBuilderPage() {
     return cashAccounts.filter((c) => c.branchId === selectedVehicle.branchId);
   }, [cashAccounts, selectedVehicle]);
 
+  const branchTradeInOptions = useMemo(() => {
+    if (!selectedVehicle) return tradeIns;
+    return tradeIns.filter((t) => t.branchId === selectedVehicle.branchId);
+  }, [tradeIns, selectedVehicle]);
+
+  const toggleAddOn = (id: number) => {
+    setSelectedAddOnIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   useEffect(() => {
     if (!selectedVehicle || !salePrice || parseFloat(salePrice) <= 0) {
       return;
@@ -215,6 +268,11 @@ export default function SalesInvoiceBuilderPage() {
             salePrice,
             vatScheme: effectiveVatScheme,
             paymentMethod,
+            tradeInAppraisalId:
+              tradeInAppraisalId && tradeInAppraisalId !== 'NONE'
+                ? parseInt(tradeInAppraisalId, 10)
+                : null,
+            addOns: selectedAddOnIds.map((productId) => ({ productId })),
           }),
         });
         if (res.ok) {
@@ -225,7 +283,16 @@ export default function SalesInvoiceBuilderPage() {
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [selectedVehicle, customerId, inlineCustomerTaxId, salePrice, effectiveVatScheme, paymentMethod]);
+  }, [
+    selectedVehicle,
+    customerId,
+    inlineCustomerTaxId,
+    salePrice,
+    effectiveVatScheme,
+    paymentMethod,
+    tradeInAppraisalId,
+    selectedAddOnIds,
+  ]);
 
   const activePreviewData =
     !selectedVehicle || !salePrice || parseFloat(salePrice) <= 0 ? null : previewData;
@@ -267,6 +334,11 @@ export default function SalesInvoiceBuilderPage() {
           cashAccountId: cashAccountId ? parseInt(cashAccountId, 10) : null,
           salePrice,
           vatScheme: effectiveVatScheme,
+          tradeInAppraisalId:
+            tradeInAppraisalId && tradeInAppraisalId !== 'NONE'
+              ? parseInt(tradeInAppraisalId, 10)
+              : null,
+          addOns: selectedAddOnIds.map((productId) => ({ productId })),
           commissionRate,
         }),
       });
@@ -285,6 +357,8 @@ export default function SalesInvoiceBuilderPage() {
       setPrintInvoice(data.invoice);
       setVehicleId('');
       setSalePrice('');
+      setSelectedAddOnIds([]);
+      setTradeInAppraisalId('');
       loadAll();
     } catch {
       toast.error('تعذر الاتصال بالخادم');
@@ -512,6 +586,57 @@ export default function SalesInvoiceBuilderPage() {
                 </div>
               </div>
             )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-4">
+              <div className="space-y-1.5">
+                <Label>سيارة استبدال معتمدة (Trade-In)</Label>
+                <Select value={tradeInAppraisalId || 'NONE'} onValueChange={setTradeInAppraisalId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="بدون سيارة استبدال" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون استبدال</SelectItem>
+                    {branchTradeInOptions.map((ti) => (
+                      <SelectItem key={ti.id} value={String(ti.id)}>
+                        {ti.make} {ti.model} ({ti.year}) — {formatSAR(ti.approvedValue ?? ti.estimatedValue)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>الإضافات والخدمات (F&amp;I Add-ons)</Label>
+                {addOnProducts.length === 0 ? (
+                  <p className="text-xs text-slate-400">لا توجد إضافات مفعّلة.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-1.5 max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 bg-slate-50/50">
+                    {addOnProducts.map((ao) => {
+                      const checked = selectedAddOnIds.includes(ao.id);
+                      return (
+                        <label
+                          key={ao.id}
+                          className="flex items-center justify-between gap-2 text-xs cursor-pointer rounded px-1.5 py-1 hover:bg-white"
+                        >
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleAddOn(ao.id)}
+                              className="rounded border-slate-300"
+                            />
+                            <span>{ao.nameAr}</span>
+                          </span>
+                          <span className="font-mono text-slate-600 tabular-nums">
+                            {formatSAR(ao.defaultPrice)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </CardContent>
         </Card>
 
@@ -544,20 +669,36 @@ export default function SalesInvoiceBuilderPage() {
                 {activePreviewData ? formatSAR(activePreviewData.totalAmount) : '0.00 ر.س'}
               </span>
             </div>
-            {activePreviewData && parseFloat(activePreviewData.depositApplied) > 0 && (
-              <>
-                <div className="flex justify-between text-emerald-700">
-                  <span>خصم العربون المسدد</span>
-                  <span className="tabular-nums">-{formatSAR(activePreviewData.depositApplied)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-slate-900 bg-slate-50 p-2 rounded-lg">
-                  <span>المستحق المتبقي</span>
-                  <span className="tabular-nums">
-                    {formatSAR(activePreviewData.netPayableAfterDeposit)}
-                  </span>
-                </div>
-              </>
+            {activePreviewData && parseFloat(activePreviewData.addOnsTotal || '0') > 0 && (
+              <div className="flex justify-between text-indigo-700">
+                <span>إضافات F&amp;I (شامل الضريبة)</span>
+                <span className="tabular-nums">{formatSAR(activePreviewData.addOnsTotal || '0')}</span>
+              </div>
             )}
+            {activePreviewData &&
+              (parseFloat(activePreviewData.depositApplied) > 0 ||
+                parseFloat(activePreviewData.tradeInApplied || '0') > 0) && (
+                <>
+                  {parseFloat(activePreviewData.depositApplied) > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>خصم العربون المسدد</span>
+                      <span className="tabular-nums">-{formatSAR(activePreviewData.depositApplied)}</span>
+                    </div>
+                  )}
+                  {parseFloat(activePreviewData.tradeInApplied || '0') > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>خصم سيارة الاستبدال (Trade-In)</span>
+                      <span className="tabular-nums">-{formatSAR(activePreviewData.tradeInApplied || '0')}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-bold text-slate-900 bg-slate-50 p-2 rounded-lg">
+                    <span>المستحق المتبقي</span>
+                    <span className="tabular-nums">
+                      {formatSAR(activePreviewData.netPayableAfterDeposit)}
+                    </span>
+                  </div>
+                </>
+              )}
 
             <Button
               className="w-full mt-2"
@@ -622,8 +763,32 @@ export default function SalesInvoiceBuilderPage() {
                         onClick={() => setPrintInvoice(inv)}
                       >
                         <Printer className="h-3.5 w-3.5" />
-                        طباعة
+                        فاتورة
                       </Button>
+                      {['SALE_CASH', 'SALE_CREDIT', 'SALE_FINANCE'].includes(inv.invoiceType) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setContractInvoice(inv)}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          عقد مبايعة
+                        </Button>
+                      )}
+                      {inv.customer?.phone && (
+                        <a
+                          href={buildWhatsAppLink(
+                            inv.customer.phone,
+                            `مرحباً ${inv.customer.name}، صدرت فاتورتكم رقم ${inv.invoiceNumber} بمبلغ ${inv.totalAmount} ر.س من معرض ${inv.branch?.nameAr ?? 'AutoERP'}.`
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          واتساب
+                        </a>
+                      )}
                       {!isSalesRep &&
                         ['SALE_CASH', 'SALE_CREDIT', 'SALE_FINANCE'].includes(inv.invoiceType) && (
                           <Button
@@ -745,6 +910,39 @@ export default function SalesInvoiceBuilderPage() {
                 </Button>
               </div>
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!contractInvoice} onOpenChange={(o) => !o && setContractInvoice(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader className="no-print">
+            <DialogTitle>عقد مبايعة مركبة (A4 RTL)</DialogTitle>
+          </DialogHeader>
+          {contractInvoice && (
+            <PrintA4Template
+              title="عقد مبايعة سيارة نهائي"
+              documentNumber={contractInvoice.invoiceNumber}
+              branchName={contractInvoice.branch?.nameAr || 'AutoERP'}
+              date={formatDateAr(contractInvoice.issueDate)}
+              partyLabel="المشتري / الطرف الثاني"
+              partyName={contractInvoice.customer?.name || 'عميل نقدي'}
+              rows={[
+                {
+                  label: 'المركبة',
+                  value: contractInvoice.vehicle
+                    ? `${contractInvoice.vehicle.make} ${contractInvoice.vehicle.model} (${contractInvoice.vehicle.year})`
+                    : '—',
+                },
+                { label: 'رقم الهيكل (VIN)', value: contractInvoice.vehicle?.vin || '—' },
+                { label: 'صافي قيمة المبايعة', value: formatSAR(contractInvoice.subtotal) },
+                { label: 'ضريبة القيمة المضافة', value: formatSAR(contractInvoice.vatAmount) },
+                { label: 'العربون المخصوم', value: formatSAR(contractInvoice.depositApplied) },
+              ]}
+              totalLabel="إجمالي قيمة العقد"
+              totalValue={formatSAR(contractInvoice.totalAmount)}
+              notes="يقر المشتري بمعاينة المركبة المعاينة التامة النافية للجهالة واستلامها وفقاً لبيانات الفاتورة الضريبية المرفقة."
+            />
           )}
         </DialogContent>
       </Dialog>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,7 @@ import {
   mapVehicleOptions,
 } from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
+import { PrintA4Template } from '@/components/print/DocumentPrintTemplates';
 
 export default function DepositsPage() {
   const { activeBranchId, buildUrl } = useErp();
@@ -63,6 +64,7 @@ export default function DepositsPage() {
     Array<{ id: number; name: string; phone?: string | null; taxId?: string | null; customerType?: string }>
   >([]);
   const [open, setOpen] = useState(false);
+  const [printDeposit, setPrintDeposit] = useState<(typeof deposits)[number] | null>(null);
   const [form, setForm] = useState({
     vehicleId: '',
     customerId: '',
@@ -147,12 +149,13 @@ export default function DepositsPage() {
                 <TableHead>المبلغ</TableHead>
                 <TableHead>التاريخ</TableHead>
                 <TableHead>الحالة</TableHead>
+                <TableHead>طباعة</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {deposits.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-10 text-slate-400">
+                  <TableCell colSpan={8} className="text-center py-10 text-slate-400">
                     لا توجد سندات عربون مسجلة.
                   </TableCell>
                 </TableRow>
@@ -189,6 +192,12 @@ export default function DepositsPage() {
                           ? 'تم خصمه بالفاتورة'
                           : d.status}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Button variant="outline" size="sm" onClick={() => setPrintDeposit(d)}>
+                        <Printer className="h-3.5 w-3.5" />
+                        سند A4
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))
@@ -260,6 +269,36 @@ export default function DepositsPage() {
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!printDeposit} onOpenChange={(o) => !o && setPrintDeposit(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader className="no-print">
+            <DialogTitle>معاينة طباعة سند العربون (A4 RTL)</DialogTitle>
+          </DialogHeader>
+          {printDeposit && (
+            <PrintA4Template
+              title="سند قبض عربون حجز مركبة"
+              documentNumber={printDeposit.receiptNumber}
+              branchName={printDeposit.branch.nameAr}
+              date={formatDateAr(printDeposit.depositDate)}
+              partyLabel="استلمنا من العميل"
+              partyName={printDeposit.customer.name}
+              rows={[
+                {
+                  label: 'المركبة المحجوزة',
+                  value: `${printDeposit.vehicle.make} ${printDeposit.vehicle.model}`,
+                },
+                { label: 'رقم الهيكل (VIN)', value: printDeposit.vehicle.vin },
+                { label: 'طريقة السداد', value: printDeposit.paymentMethod },
+                { label: 'حالة السند', value: printDeposit.status },
+              ]}
+              totalLabel="مبلغ العربون المستلم"
+              totalValue={formatSAR(printDeposit.amount)}
+              notes="يُخصم هذا العربون تلقائياً من إجمالي فاتورة المبايعة عند إتمام البيع."
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

@@ -5,7 +5,11 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
   BadgeDollarSign,
+  CheckCircle2,
   Copy,
+  Image as ImageIcon,
+  Plus,
+  QrCode,
   Receipt,
   Wrench,
 } from 'lucide-react';
@@ -27,6 +31,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { JournalPreviewDialog, type JournalPreviewLine } from '@/components/shared/JournalPreviewDialog';
 import { BrandLogo, type CarBrandInfo } from '@/components/shared/BrandLogo';
+import { WindowQrSticker } from '@/components/vehicles/WindowQrSticker';
 import {
   SearchableCombobox,
   mapCustomerOptions,
@@ -133,19 +138,105 @@ export default function VehicleProfilePage() {
     notes: '',
   });
 
+  const [pdiSteps, setPdiSteps] = useState<
+    Array<{
+      id: number;
+      stage: string;
+      status: string;
+      cost: string;
+      notes: string | null;
+      completedAt: string | null;
+    }>
+  >([]);
+  const [newPdiStage, setNewPdiStage] = useState('INSPECTION');
+  const [newPdiCost, setNewPdiCost] = useState('0');
+  const [newPdiNotes, setNewPdiNotes] = useState('');
+
+  const [mediaItems, setMediaItems] = useState<
+    Array<{ id: number; url: string; mediaType: string; isPrimary: boolean }>
+  >([]);
+  const [newMediaUrl, setNewMediaUrl] = useState('');
+  const [newMediaPrimary, setNewMediaPrimary] = useState(true);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [vRes, cRes] = await Promise.all([
+      const [vRes, cRes, pdiRes, mediaRes] = await Promise.all([
         fetch(buildUrl(`/api/vehicles/${params.id}`), { cache: 'no-store' }),
         fetch(buildUrl('/api/customers'), { cache: 'no-store' }),
+        fetch(buildUrl(`/api/vehicles/${params.id}/reconditioning`), { cache: 'no-store' }),
+        fetch(buildUrl(`/api/vehicles/${params.id}/media`), { cache: 'no-store' }),
       ]);
       if (vRes.ok) setVehicle(await vRes.json());
       if (cRes.ok) setCustomers(await cRes.json());
+      if (pdiRes.ok) setPdiSteps(await pdiRes.json());
+      if (mediaRes.ok) setMediaItems(await mediaRes.json());
     } finally {
       setLoading(false);
     }
   }, [buildUrl, params.id]);
+
+  const handleAddPdi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(`/api/vehicles/${params.id}/reconditioning`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stage: newPdiStage,
+        status: 'COMPLETED',
+        cost: Number(newPdiCost || 0),
+        notes: newPdiNotes || undefined,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast.error(d.error || 'تعذر تسجيل مرحلة التجهيز');
+    toast.success('تم تسجيل مرحلة التجهيز (PDI)');
+    setNewPdiCost('0');
+    setNewPdiNotes('');
+    void loadData();
+  };
+
+  const handleCompletePdi = async (stepId: number) => {
+    const res = await fetch(`/api/vehicles/${params.id}/reconditioning`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stepId, status: 'COMPLETED' }),
+    });
+    if (res.ok) {
+      toast.success('تم إكمال المرحلة');
+      void loadData();
+    }
+  };
+
+  const handleAddMedia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMediaUrl.trim()) return;
+    const presignRes = await fetch('/api/media/presign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder: `vehicles/${params.id}`,
+        filename: 'vehicle-photo.jpg',
+        contentType: 'image/jpeg',
+      }),
+    });
+    const presignData = presignRes.ok ? await presignRes.json() : { fileKey: `manual-${Date.now()}` };
+    const res = await fetch(`/api/vehicles/${params.id}/media`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileKey: presignData.fileKey || `manual-${Date.now()}`,
+        url: newMediaUrl.trim(),
+        mediaType: 'IMAGE',
+        isPrimary: newMediaPrimary,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast.error(d.error || 'تعذر حفظ الصورة');
+    toast.success('تمت إضافة وسائط المركبة');
+    setNewMediaUrl('');
+    void loadData();
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -383,6 +474,8 @@ export default function VehicleProfilePage() {
         <TabsList>
           <TabsTrigger value="specs">البيانات والمرفقات</TabsTrigger>
           {!isSalesRep && <TabsTrigger value="costing">بطاقة التكلفة والربحية</TabsTrigger>}
+          <TabsTrigger value="pdi">التجهيز والفحص (PDI)</TabsTrigger>
+          <TabsTrigger value="media">الوسائط وملصق QR</TabsTrigger>
           <TabsTrigger value="timeline">سجل الحركات الزمني</TabsTrigger>
         </TabsList>
 
@@ -494,6 +587,152 @@ export default function VehicleProfilePage() {
             </div>
           </TabsContent>
         )}
+
+        <TabsContent value="pdi">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {!isSalesRep && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Wrench className="h-4 w-4" />
+                    إضافة مرحلة تجهيز (PDI)
+                  </CardTitle>
+                  <CardDescription>
+                    عند الإكمال بتكلفة &gt; 0 تُرسمل تلقائياً على تكلفة المركبة
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleAddPdi} className="space-y-3">
+                    <div className="space-y-1">
+                      <Label>المرحلة</Label>
+                      <Select value={newPdiStage} onValueChange={setNewPdiStage}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="INSPECTION">فحص مبدئي (INSPECTION)</SelectItem>
+                          <SelectItem value="MECHANICAL">صيانة ميكانيكية (MECHANICAL)</SelectItem>
+                          <SelectItem value="BODY_PAINT">سمكرة ودهان (BODY_PAINT)</SelectItem>
+                          <SelectItem value="DETAILING">تلميع وتجهيز (DETAILING)</SelectItem>
+                          <SelectItem value="PHOTOGRAPHY">تصوير المعرض (PHOTOGRAPHY)</SelectItem>
+                          <SelectItem value="READY">جاهزة للعرض (READY)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label>التكلفة المرسملة (ر.س)</Label>
+                      <Input type="number" step="0.01" value={newPdiCost} onChange={(e) => setNewPdiCost(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>ملاحظات</Label>
+                      <Input value={newPdiNotes} onChange={(e) => setNewPdiNotes(e.target.value)} />
+                    </div>
+                    <Button type="submit" className="w-full">
+                      <Plus className="h-4 w-4 ml-1" />
+                      اعتماد مرحلة التجهيز
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            )}
+
+            <Card className={isSalesRep ? 'lg:col-span-3' : 'lg:col-span-2'}>
+              <CardHeader>
+                <CardTitle className="text-base">سجل مراحل التجهيز ({pdiSteps.length})</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {pdiSteps.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">لا توجد مراحل تجهيز مسجلة.</p>
+                ) : (
+                  pdiSteps.map((s) => (
+                    <div key={s.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                      <div>
+                        <div className="font-semibold">{s.stage}</div>
+                        <div className="text-xs text-slate-500">{s.notes || '—'}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs">{formatSAR(s.cost)}</span>
+                        <Badge variant={s.status === 'COMPLETED' ? 'available' : 'reserved'}>{s.status}</Badge>
+                        {s.status !== 'COMPLETED' && !isSalesRep && (
+                          <Button size="sm" variant="outline" onClick={() => void handleCompletePdi(s.id)}>
+                            <CheckCircle2 className="h-3.5 w-3.5 ml-1" />
+                            إكمال
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="media">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ImageIcon className="h-4 w-4" />
+                  صور ووسائط المركبة ({mediaItems.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form onSubmit={handleAddMedia} className="flex flex-wrap gap-2">
+                  <Input
+                    dir="ltr"
+                    className="flex-1 min-w-[220px]"
+                    placeholder="https://... رابط صورة المركبة"
+                    value={newMediaUrl}
+                    onChange={(e) => setNewMediaUrl(e.target.value)}
+                  />
+                  <label className="flex items-center gap-1.5 text-xs px-2">
+                    <input
+                      type="checkbox"
+                      checked={newMediaPrimary}
+                      onChange={(e) => setNewMediaPrimary(e.target.checked)}
+                    />
+                    صورة رئيسية
+                  </label>
+                  <Button type="submit" size="sm">إضافة صورة</Button>
+                </form>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {mediaItems.map((m) => (
+                    <div key={m.id} className="rounded-lg border overflow-hidden bg-slate-50">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={m.url} alt="Vehicle media" className="h-32 w-full object-cover" />
+                      <div className="p-1.5 flex items-center justify-between text-[11px] text-slate-600">
+                        <span>{m.mediaType}</span>
+                        {m.isPrimary ? <Badge variant="available">رئيسية</Badge> : null}
+                      </div>
+                    </div>
+                  ))}
+                  {mediaItems.length === 0 && (
+                    <div className="col-span-full py-6 text-center text-xs text-slate-400">
+                      لا توجد صور مضافة بعد — أضف رابط صورة لتظهر في المعرض الرقمي.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <QrCode className="h-4 w-4" />
+                  ملصق زجاج المعرض (QR)
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex justify-center">
+                <WindowQrSticker
+                  vehicleId={vehicle.id}
+                  make={vehicle.make}
+                  model={vehicle.model}
+                  year={vehicle.year}
+                  priceText={vehicle.suggestedSalePrice ? formatSAR(vehicle.suggestedSalePrice) : undefined}
+                />
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
 
         <TabsContent value="timeline">
           <Card>

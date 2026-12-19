@@ -11,6 +11,7 @@ import { postVehiclePurchase } from '@/lib/accounting/AccountingService';
 import { matchBrandIdByMake } from '@/lib/brands';
 import { toPrismaDecimal } from '@/lib/money';
 import { createVehicleSchema } from '@/lib/validation/vehicles';
+import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 
 export async function GET(request: NextRequest) {
   try {
@@ -156,6 +157,15 @@ export async function POST(request: NextRequest) {
 
       return { vehicle, purchaseInvoice: purchaseRes?.purchaseInvoice ?? null };
     });
+
+    void dispatchWebhookEvent('vehicle.published', {
+      vehicleId: result.vehicle.id,
+      vin: result.vehicle.vin,
+      make: result.vehicle.make,
+      model: result.vehicle.model,
+      year: result.vehicle.year,
+      branchId: result.vehicle.branchId,
+    }).catch(() => {});
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

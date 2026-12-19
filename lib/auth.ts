@@ -58,6 +58,7 @@ export interface AuthContext {
   branches: BranchAccessInfo[];
   organizationId: number | null;
   customPermissions: string[];
+  totpEnabled?: boolean;
   jti?: string;
 }
 
@@ -207,6 +208,7 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
     branches,
     organizationId: user.organizationId ?? null,
     customPermissions,
+    totpEnabled: Boolean(user.totpEnabled),
     ...(payload.jti ? { jti: payload.jti } : {}),
   };
 

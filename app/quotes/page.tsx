@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { MessageCircle, Plus, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,8 @@ import {
   mapVehicleOptions,
 } from '@/components/shared/SearchableCombobox';
 import { formatDateAr, formatSAR } from '@/lib/utils';
+import { PrintA4Template } from '@/components/print/DocumentPrintTemplates';
+import { buildWhatsAppLink } from '@/lib/notifications/whatsapp';
 
 export default function QuotesPage() {
   const { activeBranchId, buildUrl } = useErp();
@@ -52,6 +54,7 @@ export default function QuotesPage() {
     }>
   >([]);
   const [open, setOpen] = useState(false);
+  const [printQuote, setPrintQuote] = useState<(typeof quotes)[number] | null>(null);
   const [form, setForm] = useState({
     vehicleId: '',
     customerName: '',
@@ -134,12 +137,13 @@ export default function QuotesPage() {
                 <TableHead>الإجمالي شامل الضريبة</TableHead>
                 <TableHead>صالح حتى</TableHead>
                 <TableHead>الحالة</TableHead>
+                <TableHead>إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {quotes.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-10 text-slate-400">
+                  <TableCell colSpan={8} className="text-center py-10 text-slate-400">
                     لا توجد عروض أسعار مسجلة.
                   </TableCell>
                 </TableRow>
@@ -165,6 +169,28 @@ export default function QuotesPage() {
                     </TableCell>
                     <TableCell>
                       <Badge variant="in_transit">{q.status}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <Button variant="outline" size="sm" onClick={() => setPrintQuote(q)}>
+                          <Printer className="h-3.5 w-3.5" />
+                          طباعة A4
+                        </Button>
+                        {q.customerPhone ? (
+                          <a
+                            href={buildWhatsAppLink(
+                              q.customerPhone,
+                              `مرحباً ${q.customerName}، مرفق تفاصيل عرض السعر رقم ${q.quoteNumber} لسيارة ${q.vehicle.make} ${q.vehicle.model} بمبلغ ${q.totalAmount} ر.س.`
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            واتساب
+                          </a>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -227,6 +253,36 @@ export default function QuotesPage() {
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!printQuote} onOpenChange={(o) => !o && setPrintQuote(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader className="no-print">
+            <DialogTitle>معاينة طباعة عرض السعر (A4 RTL)</DialogTitle>
+          </DialogHeader>
+          {printQuote && (
+            <PrintA4Template
+              title="عرض سعر مركبة"
+              documentNumber={printQuote.quoteNumber}
+              branchName={printQuote.branch.nameAr}
+              date={`صالح حتى ${formatDateAr(printQuote.validUntil)}`}
+              partyLabel="موجّه إلى العميل"
+              partyName={printQuote.customerName}
+              rows={[
+                {
+                  label: 'المركبة',
+                  value: `${printQuote.vehicle.make} ${printQuote.vehicle.model} (${printQuote.vehicle.year})`,
+                },
+                { label: 'رقم الهيكل (VIN)', value: printQuote.vehicle.vin },
+                { label: 'جوال العميل', value: printQuote.customerPhone || '—' },
+                { label: 'الحالة', value: printQuote.status },
+              ]}
+              totalLabel="الإجمالي شامل الضريبة (15%)"
+              totalValue={formatSAR(printQuote.totalAmount)}
+              notes="عرض السعر خاضع لتوفر المركبة حتى تاريخ انتهاء الصلاحية."
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>
