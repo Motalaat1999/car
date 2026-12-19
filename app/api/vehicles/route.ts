@@ -10,6 +10,7 @@ import {
 import { postVehiclePurchase } from '@/lib/accounting/AccountingService';
 import { matchBrandIdByMake } from '@/lib/brands';
 import { toPrismaDecimal } from '@/lib/money';
+import { createVehicleSchema } from '@/lib/validation/vehicles';
 
 export async function GET(request: NextRequest) {
   try {
@@ -61,7 +62,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const rawBody = await request.json();
+    const body = createVehicleSchema.parse(rawBody);
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -70,19 +72,12 @@ export async function POST(request: NextRequest) {
 
     const branchId = scope.activeBranchId as number;
 
-    if (!body.vin || !body.make || !body.model || !body.year) {
-      return NextResponse.json(
-        { error: 'رقم الهيكل (VIN) والشركة المصنعة والموديل والسنة حقول مطلوبة.' },
-        { status: 400 }
-      );
-    }
-
     const result = await prisma.$transaction(async (tx) => {
       const ownershipType = body.ownershipType === 'CONSIGNMENT' ? 'CONSIGNMENT' : 'OWNED';
       const purchasePrice = ownershipType === 'CONSIGNMENT' ? 0 : body.originalPurchasePrice ?? body.cost ?? 0;
 
-      let resolvedBrandId: number | null = body.brandId ? parseInt(body.brandId, 10) : null;
-      let resolvedMake = String(body.make || '').trim();
+      let resolvedBrandId: number | null = body.brandId ?? null;
+      let resolvedMake = body.make;
       if (resolvedBrandId) {
         const brandRecord = await tx.carBrand.findUnique({ where: { id: resolvedBrandId } });
         if (brandRecord) {
@@ -99,30 +94,34 @@ export async function POST(request: NextRequest) {
         data: {
           branchId,
           brandId: resolvedBrandId,
-          vin: String(body.vin).trim().toUpperCase(),
-          plateNumber: body.plateNumber ? String(body.plateNumber).trim() : null,
+          vin: body.vin,
+          plateNumber: body.plateNumber ? body.plateNumber.trim() : null,
           make: resolvedMake,
-          model: String(body.model).trim(),
-          year: parseInt(body.year, 10),
+          model: body.model,
+          year: body.year,
           color: body.color || 'أبيض',
-          condition: body.condition === 'USED' ? 'USED' : 'NEW',
+          condition: body.condition,
           ownershipType,
-          consignorId: body.consignorId ? parseInt(body.consignorId, 10) : null,
-          consignmentFeeType: body.consignmentFeeType || null,
+          consignorId: body.consignorId ?? null,
+          consignmentFeeType: body.consignmentFeeType ?? null,
           consignmentFeeValue:
-            body.consignmentFeeValue !== undefined && body.consignmentFeeValue !== ''
+            body.consignmentFeeValue !== undefined &&
+            body.consignmentFeeValue !== null &&
+            body.consignmentFeeValue !== ''
               ? toPrismaDecimal(body.consignmentFeeValue)
               : null,
-          mileage: parseInt(body.mileage || '0', 10),
+          mileage: body.mileage,
           originalPurchasePrice: toPrismaDecimal(purchasePrice),
           capitalizedExpenses: toPrismaDecimal(0),
           suggestedSalePrice:
-            body.suggestedSalePrice !== undefined && body.suggestedSalePrice !== ''
+            body.suggestedSalePrice !== undefined &&
+            body.suggestedSalePrice !== null &&
+            body.suggestedSalePrice !== ''
               ? toPrismaDecimal(body.suggestedSalePrice)
               : null,
           status: 'AVAILABLE',
-          supplierId: body.supplierId ? parseInt(body.supplierId, 10) : null,
-          notes: body.notes || null,
+          supplierId: body.supplierId ?? null,
+          notes: body.notes ?? null,
         },
         include: {
           branch: { select: { id: true, code: true, nameAr: true } },
@@ -140,8 +139,8 @@ export async function POST(request: NextRequest) {
         vatRate: body.vatRate ?? '0.15',
         vatScheme: body.vatScheme ?? (vehicle.condition === 'USED' ? 'EXEMPT' : 'STANDARD'),
         supplierId: vehicle.supplierId,
-        paymentMethod: body.paymentMethod || 'CREDIT',
-        cashAccountId: body.cashAccountId ? parseInt(body.cashAccountId, 10) : null,
+        paymentMethod: body.paymentMethod,
+        cashAccountId: body.cashAccountId ?? null,
         createdById: scope.userId,
       });
 

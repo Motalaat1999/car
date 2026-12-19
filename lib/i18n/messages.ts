@@ -1,0 +1,56 @@
+export type AppLocale = 'ar' | 'en';
+
+export function getDirection(locale: AppLocale): 'rtl' | 'ltr' {
+  return locale === 'ar' ? 'rtl' : 'ltr';
+}
+
+export const MESSAGES: Record<AppLocale, Record<string, string>> = {
+  ar: {
+    appName: 'AutoERP',
+    dashboard: 'لوحة التحكم',
+    vehicles: 'السيارات VIN',
+    crm: 'العملاء المحتملون (CRM)',
+    salesReps: 'المناديب والأهداف',
+    tradeIns: 'الاستبدال (Trade-In)',
+    showroom: 'المعرض الرقمي',
+    expenses: 'المصروفات التشغيلية',
+    vouchers: 'السندات (قبض/صرف)',
+    custodies: 'العُهد النقدية',
+    fixedAssets: 'الأصول الثابتة',
+    checks: 'الشيكات المؤجلة',
+    purchaseOrders: 'أوامر الشراء',
+    landedCosts: 'التكلفة الواصلة',
+    parts: 'قطع الغيار والإكسسوارات',
+    hr: 'الموارد البشرية والرواتب',
+    approvals: 'الموافقات والحوكمة',
+    analytics: 'ذكاء المخزون الراكد',
+    keys: 'تتبع المفاتيح والعرض',
+    roles: 'الأدوار المخصصة',
+    security: 'الأمان والجلسات و2FA',
+    integrations: 'التكامل والزكاة والإقفال',
+  },
+  en: {
+    appName: 'AutoERP',
+    dashboard: 'Dashboard',
+    vehicles: 'Vehicles VIN',
+    crm: 'CRM Pipeline',
+    salesReps: 'Sales Reps & Targets',
+    tradeIns: 'Trade-Ins',
+    showroom: 'Digital Showroom',
+    expenses: 'Operating Expenses',
+    vouchers: 'Vouchers',
+    custodies: 'Petty Cash Custodies',
+    fixedAssets: 'Fixed Assets',
+    checks: 'Post-Dated Checks',
+    purchaseOrders: 'Purchase Orders',
+    landedCosts: 'Landed Costs',
+    parts: 'Parts & Accessories',
+    hr: 'HR & Payroll',
+    approvals: 'Approvals & Governance',
+    analytics: 'Inventory Intelligence',
+    keys: 'Key Custody & Demo',
+    roles: 'Custom Roles',
+    security: 'Security, Sessions & 2FA',
+    integrations: 'Integrations, Zakat & Closing',
+  },
+};

@@ -1,8 +1,31 @@
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
+import { ZodError } from 'zod';
 import { prisma } from './prisma';
 import { verifySessionToken } from './crypto';
+import { logger } from './logger';
+
+const AUTH_CACHE_TTL_MS = 30_000;
+const globalAuthCache = globalThis as unknown as {
+  autoerpAuthCache?: Map<number, { ctx: AuthContext; expiresAt: number }>;
+};
+
+function getAuthCache(): Map<number, { ctx: AuthContext; expiresAt: number }> {
+  if (!globalAuthCache.autoerpAuthCache) {
+    globalAuthCache.autoerpAuthCache = new Map();
+  }
+  return globalAuthCache.autoerpAuthCache;
+}
+
+export function invalidateAuthCache(userId?: number): void {
+  const cache = getAuthCache();
+  if (userId !== undefined) {
+    cache.delete(userId);
+  } else {
+    cache.clear();
+  }
+}
 
 export const SESSION_COOKIE_NAME = 'autoerp_session';
 
@@ -88,6 +111,12 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
     throw new HttpError(401, 'انتهت صلاحية الجلسة أو الرمز غير صالح.');
   }
 
+  const cache = getAuthCache();
+  const cached = cache.get(payload.userId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.ctx;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
     include: {
@@ -138,7 +167,7 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
 
   const highestRole = getHighestRole(branches.map((b) => b.role));
 
-  return {
+  const ctx: AuthContext = {
     userId: user.id,
     name: user.name,
     email: user.email,
@@ -147,6 +176,9 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
     allowedBranchIds: branches.map((b) => b.branchId),
     branches,
   };
+
+  cache.set(user.id, { ctx, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+  return ctx;
 }
 
 /**
@@ -294,7 +326,45 @@ export function handleApiError(error: unknown): NextResponse {
   if (error instanceof HttpError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
-  const msg = error instanceof Error ? error.message : 'حدث خطأ غير متوقع في الخادم.';
-  console.error('[API Error]', error);
-  return NextResponse.json({ error: msg }, { status: 400 });
+  if (error instanceof ZodError) {
+    const firstIssue = error.issues[0];
+    const message = firstIssue
+      ? `${firstIssue.path.join('.') ? `${firstIssue.path.join('.')}: ` : ''}${firstIssue.message}`
+      : 'بيانات الإدخال غير صالحة.';
+    return NextResponse.json(
+      { error: message, details: error.issues },
+      { status: 400 }
+    );
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002') {
+      const target = Array.isArray(error.meta?.target)
+        ? error.meta.target.join(', ')
+        : String(error.meta?.target ?? '');
+      return NextResponse.json(
+        { error: target ? `القيمة مكررة مسبقاً للحقل: ${target}` : 'القيمة مكررة مسبقاً.' },
+        { status: 400 }
+      );
+    }
+    if (error.code === 'P2025') {
+      return NextResponse.json(
+        { error: 'السجل المطلوب غير موجود.' },
+        { status: 400 }
+      );
+    }
+    logger.error('Prisma known request error', error, { code: error.code });
+    return NextResponse.json(
+      { error: 'تعذر تنفيذ العملية على قاعدة البيانات.' },
+      { status: 400 }
+    );
+  }
+
+  logger.error('Unhandled API error', error);
+  const msg =
+    process.env.NODE_ENV === 'production'
+      ? 'حدث خطأ داخلي في الخادم. يرجى المحاولة لاحقاً.'
+      : error instanceof Error
+      ? error.message
+      : 'حدث خطأ غير متوقع في الخادم.';
+  return NextResponse.json({ error: msg }, { status: 500 });
 }

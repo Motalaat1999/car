@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hashPassword } from '@/lib/crypto';
-import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, invalidateAuthCache, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+import { createUserSchema, updateUserSchema } from '@/lib/validation/users';
 
 export async function GET(request: NextRequest) {
   try {
@@ -43,21 +44,8 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN']);
 
-    const body = await request.json();
-    const { name, email, password, phone, accesses } = body as {
-      name: string;
-      email: string;
-      password: string;
-      phone?: string;
-      accesses: Array<{ branchId: number; role: string }>;
-    };
-
-    if (!name || !email || !password || !Array.isArray(accesses) || accesses.length === 0) {
-      return NextResponse.json(
-        { error: 'الاسم والبريد وكلمة المرور وصلاحية فرع واحد على الأقل مطلوبة.' },
-        { status: 400 }
-      );
-    }
+    const parsed = createUserSchema.parse(await request.json());
+    const { name, email, password, phone, accesses } = parsed;
 
     const created = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -107,9 +95,8 @@ export async function PATCH(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN']);
 
-    const body = await request.json();
-    const userId = parseInt(body.id, 10);
-    if (!userId) throw new Error('معرف المستخدم مطلوب.');
+    const body = updateUserSchema.parse(await request.json());
+    const userId = body.id;
 
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({ where: { id: userId } });
@@ -129,7 +116,7 @@ export async function PATCH(request: NextRequest) {
         await tx.userBranchAccess.deleteMany({ where: { userId } });
         if (body.accesses.length > 0) {
           await tx.userBranchAccess.createMany({
-            data: body.accesses.map((a: { branchId: number; role: string }) => ({
+            data: body.accesses.map((a) => ({
               userId,
               branchId: Number(a.branchId),
               role: a.role,
@@ -160,6 +147,7 @@ export async function PATCH(request: NextRequest) {
       });
     });
 
+    invalidateAuthCache(userId);
     return NextResponse.json(updated);
   } catch (error) {
     return handleApiError(error);

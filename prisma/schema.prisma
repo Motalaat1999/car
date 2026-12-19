@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ==========================================
@@ -42,18 +43,48 @@ model Branch {
   transfersIn      BranchTransfer[]    @relation("TransferToBranch")
   auditLogs        AuditLog[]
   zatcaReportJobs  ZatcaReportJob[]
-  vatReturns       VatReturn[]
+  vatReturns        VatReturn[]
+  accountingPeriods AccountingPeriod[]
+  organizationId    Int?
+  organization      Organization? @relation(fields: [organizationId], references: [id])
+
+  // Phase 2-5 relations
+  leads                Lead[]
+  testDrives           TestDrive[]
+  salesRepProfiles     SalesRepProfile[]
+  tradeInAppraisals    TradeInAppraisal[]
+  operatingExpenses    OperatingExpense[]
+  vouchers             Voucher[]
+  pettyCashCustodies   PettyCashCustody[]
+  documentArchives     DocumentArchive[]
+  fixedAssets          FixedAsset[]
+  postDatedChecks      PostDatedCheck[]
+  purchaseOrders       PurchaseOrder[]
+  landedCostShipments  LandedCostShipment[]
+  inventoryItems       InventoryItem[]
+  employees            Employee[]
+  payrollRuns          PayrollRun[]
+  approvalRequests     ApprovalRequest[]
+  costCenters          CostCenter[]
+  reconditioningSteps  VehicleReconditioningStep[]
+  keyCustodyLogs       KeyCustodyLog[]
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
-  name         String
-  email        String   @unique
-  passwordHash String
-  phone        String?
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                  Int      @id @default(autoincrement())
+  name                String
+  email               String   @unique
+  passwordHash        String
+  phone               String?
+  isActive            Boolean  @default(true)
+  totpSecretEncrypted String?
+  totpEnabled         Boolean  @default(false)
+  customRoleId        Int?
+  customRole          CustomRole? @relation(fields: [customRoleId], references: [id])
+  organizationId      Int?
+  organization        Organization? @relation(fields: [organizationId], references: [id])
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   branchAccesses      UserBranchAccess[]
   salesInvoices       Invoice[]          @relation("SalesRepInvoices")
@@ -66,6 +97,10 @@ model User {
   journalEntries      JournalEntry[]
   auditLogs           AuditLog[]
   closedPeriods       AccountingPeriod[]
+  assignedLeads       Lead[]             @relation("LeadAssignedRep")
+  salesRepProfile     SalesRepProfile?
+  employeeProfile     Employee?
+  sessions            UserSession[]
 }
 
 model UserBranchAccess {
@@ -106,15 +141,17 @@ model AuditLog {
 // ==========================================
 
 model Account {
-  id         Int      @id @default(autoincrement())
-  code       String   @unique
-  nameAr     String
-  nameEn     String
-  type       String   // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
-  normalSide String   // DEBIT | CREDIT
-  isSystem   Boolean  @default(false)
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
+  id             Int           @id @default(autoincrement())
+  organizationId Int?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  code           String        @unique
+  nameAr         String
+  nameEn         String
+  type           String        // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  normalSide     String        // DEBIT | CREDIT
+  isSystem       Boolean       @default(false)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
 
   journalLines JournalLine[]
   cashAccounts BranchCashAccount[]
@@ -194,14 +231,19 @@ model Vehicle {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  expenses         VehicleExpense[]
-  transfers        BranchTransfer[]
-  quotes           Quote[]
-  deposits         Deposit[]
-  bankApprovals    BankApproval[]
-  invoices         Invoice[]
-  journalLines     JournalLine[]
-  salesCommissions SalesCommission[]
+  expenses            VehicleExpense[]
+  transfers           BranchTransfer[]
+  quotes              Quote[]
+  deposits            Deposit[]
+  bankApprovals       BankApproval[]
+  invoices            Invoice[]
+  journalLines        JournalLine[]
+  salesCommissions    SalesCommission[]
+  leads               Lead[]
+  testDrives          TestDrive[]
+  media               VehicleMedia[]
+  reconditioningSteps VehicleReconditioningStep[]
+  keyCustodyLogs      KeyCustodyLog[]
 
   @@index([branchId])
   @@index([brandId])
@@ -264,31 +306,39 @@ model BranchTransfer {
 // ==========================================
 
 model Customer {
-  id                Int      @id @default(autoincrement())
+  id                Int           @id @default(autoincrement())
+  organizationId    Int?
+  organization      Organization? @relation(fields: [organizationId], references: [id])
   name              String
-  customerType      String   @default("INDIVIDUAL") // INDIVIDUAL | COMPANY | FINANCE_BANK | CONSIGNOR
+  customerType      String        @default("INDIVIDUAL") // INDIVIDUAL | COMPANY | FINANCE_BANK | CONSIGNOR
   taxId             String?
   crNumber          String?
   nationalId        String?
-  additionalIdType  String?  // CRN | NAT | TIN
+  additionalIdType  String?       // CRN | NAT | TIN
   additionalIdValue String?
   phone             String?
   email             String?
   address           String?
   city              String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  consignedVehicles Vehicle[]       @relation("ConsignorVehicles")
+  consignedVehicles Vehicle[]          @relation("ConsignorVehicles")
   quotes            Quote[]
   deposits          Deposit[]
   bankApprovals     BankApproval[]
   invoices          Invoice[]
   journalLines      JournalLine[]
+  leads             Lead[]
+  tradeInAppraisals TradeInAppraisal[]
+  vouchers          Voucher[]
+  postDatedChecks   PostDatedCheck[]
 }
 
 model Supplier {
-  id                Int      @id @default(autoincrement())
+  id                Int           @id @default(autoincrement())
+  organizationId    Int?
+  organization      Organization? @relation(fields: [organizationId], references: [id])
   name              String
   taxId             String?
   crNumber          String?
@@ -297,12 +347,16 @@ model Supplier {
   phone             String?
   address           String?
   city              String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  vehicles     Vehicle[]
-  invoices     Invoice[]
-  journalLines JournalLine[]
+  vehicles          Vehicle[]
+  invoices          Invoice[]
+  journalLines      JournalLine[]
+  operatingExpenses OperatingExpense[]
+  vouchers          Voucher[]
+  postDatedChecks   PostDatedCheck[]
+  purchaseOrders    PurchaseOrder[]
 }
 
 // ==========================================
@@ -428,6 +482,8 @@ model Invoice {
   originalInvoice   Invoice?           @relation("InvoiceNotes", fields: [originalInvoiceId], references: [id])
   adjustmentNotes   Invoice[]          @relation("InvoiceNotes")
   journalEntryId    Int?
+  currencyCode      String             @default("SAR")
+  exchangeRate      Decimal            @default(1) @db.Decimal(12, 6)
   issueDate         DateTime           @default(now())
   createdById       Int?
   createdBy         User?              @relation("CreatedByInvoices", fields: [createdById], references: [id])
@@ -437,6 +493,7 @@ model Invoice {
   payments    InvoicePayment[]
   commissions SalesCommission[]
   reportJob   ZatcaReportJob?
+  addOns      InvoiceAddOn[]
 
   @@index([branchId])
   @@index([issueDate])
@@ -444,21 +501,22 @@ model Invoice {
 }
 
 model InvoicePayment {
-  id             Int                @id @default(autoincrement())
-  branchId       Int
-  branch         Branch             @relation(fields: [branchId], references: [id])
-  invoiceId      Int
-  invoice        Invoice            @relation(fields: [invoiceId], references: [id])
-  receiptNumber  String             @unique
-  amount         Decimal
-  paymentMethod  String             @default("CASH") // CASH | BANK_TRANSFER | POS
-  cashAccountId  Int?
-  cashAccount    BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
-  journalEntryId Int?
-  paymentDate    DateTime           @default(now())
-  notes          String?
-  createdById    Int?
-  createdAt      DateTime           @default(now())
+  id                Int                @id @default(autoincrement())
+  branchId          Int
+  branch            Branch             @relation(fields: [branchId], references: [id])
+  invoiceId         Int
+  invoice           Invoice            @relation(fields: [invoiceId], references: [id])
+  receiptNumber     String             @unique
+  externalPaymentId String?            @unique
+  amount            Decimal
+  paymentMethod     String             @default("CASH") // CASH | BANK_TRANSFER | POS | ONLINE
+  cashAccountId     Int?
+  cashAccount       BranchCashAccount? @relation(fields: [cashAccountId], references: [id])
+  journalEntryId    Int?
+  paymentDate       DateTime           @default(now())
+  notes             String?
+  createdById       Int?
+  createdAt         DateTime           @default(now())
 
   @@index([branchId])
   @@index([invoiceId])
@@ -543,6 +601,8 @@ model JournalLine {
 
 model AccountingPeriod {
   id         Int       @id @default(autoincrement())
+  branchId   Int?
+  branch     Branch?   @relation(fields: [branchId], references: [id])
   year       Int
   month      Int
   isClosed   Boolean   @default(false)
@@ -552,7 +612,8 @@ model AccountingPeriod {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  @@unique([year, month])
+  @@unique([branchId, year, month])
+  @@index([year, month])
 }
 
 model VatReturn {
@@ -627,4 +688,571 @@ model SystemSetting {
   key       String   @unique
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 8. PHASE 2: CRM, SALES REPS, TRADE-IN, EXPENSES, VOUCHERS, CUSTODIES
+// ==========================================
+
+enum LeadSource {
+  SHOWROOM
+  WHATSAPP
+  PHONE
+  WEBSITE
+  SOCIAL
+  REFERRAL
+}
+
+enum LeadStage {
+  NEW
+  CONTACTED
+  TEST_DRIVE
+  QUOTED
+  DEPOSIT
+  WON
+  LOST
+}
+
+enum AppraisalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CONVERTED_TO_INVENTORY
+}
+
+enum VoucherType {
+  RECEIPT
+  PAYMENT
+}
+
+enum CustodyStatus {
+  OPEN
+  PARTIALLY_SETTLED
+  CLOSED
+}
+
+model Lead {
+  id             Int         @id @default(autoincrement())
+  branchId       Int
+  branch         Branch      @relation(fields: [branchId], references: [id])
+  assignedRepId  Int?
+  assignedRep    User?       @relation("LeadAssignedRep", fields: [assignedRepId], references: [id])
+  customerId     Int?
+  customer       Customer?   @relation(fields: [customerId], references: [id])
+  vehicleId      Int?
+  vehicle        Vehicle?    @relation(fields: [vehicleId], references: [id])
+  fullName       String
+  phone          String
+  source         LeadSource  @default(SHOWROOM)
+  stage          LeadStage   @default(NEW)
+  budget         Decimal?    @db.Decimal(14, 2)
+  lostReason     String?
+  nextFollowUpAt DateTime?
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  testDrives     TestDrive[]
+
+  @@index([branchId, stage])
+  @@index([assignedRepId, nextFollowUpAt])
+}
+
+model TestDrive {
+  id            Int       @id @default(autoincrement())
+  branchId      Int
+  branch        Branch    @relation(fields: [branchId], references: [id])
+  leadId        Int
+  lead          Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  vehicleId     Int
+  vehicle       Vehicle   @relation(fields: [vehicleId], references: [id])
+  driverLicense String
+  scheduledAt   DateTime
+  completedAt   DateTime?
+  status        String    @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  @@index([branchId, scheduledAt])
+}
+
+model SalesRepProfile {
+  id                  Int           @id @default(autoincrement())
+  userId              Int           @unique
+  user                User          @relation(fields: [userId], references: [id])
+  branchId            Int
+  branch              Branch        @relation(fields: [branchId], references: [id])
+  commissionMode      String        @default("PERCENTAGE") // FIXED_PER_CAR | PERCENTAGE | TIERED
+  baseCommissionValue Decimal       @default(0) @db.Decimal(14, 2)
+  tiersJson           String?
+  maxDiscountPercent  Decimal       @default(3) @db.Decimal(5, 2)
+  isActive            Boolean       @default(true)
+  targets             SalesTarget[]
+
+  @@index([branchId])
+}
+
+model SalesTarget {
+  id            Int             @id @default(autoincrement())
+  repProfileId  Int
+  repProfile    SalesRepProfile @relation(fields: [repProfileId], references: [id], onDelete: Cascade)
+  year          Int
+  month         Int
+  targetCars    Int
+  targetRevenue Decimal         @db.Decimal(14, 2)
+
+  @@unique([repProfileId, year, month])
+}
+
+model TradeInAppraisal {
+  id               Int             @id @default(autoincrement())
+  branchId         Int
+  branch           Branch          @relation(fields: [branchId], references: [id])
+  customerId       Int
+  customer         Customer        @relation(fields: [customerId], references: [id])
+  vin              String
+  make             String
+  model            String
+  year             Int
+  mileage          Int
+  inspectionNotes  String?
+  estimatedValue   Decimal         @db.Decimal(14, 2)
+  approvedValue    Decimal?        @db.Decimal(14, 2)
+  status           AppraisalStatus @default(PENDING)
+  createdVehicleId Int?
+  appliedInvoiceId Int?
+  approvedById     Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([branchId, status])
+}
+
+model OperatingExpense {
+  id             Int       @id @default(autoincrement())
+  branchId       Int
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  accountCode    String    @default("5102")
+  supplierId     Int?
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
+  description    String
+  amount         Decimal   @db.Decimal(14, 2)
+  vatAmount      Decimal   @default(0) @db.Decimal(14, 2)
+  totalAmount    Decimal   @db.Decimal(14, 2)
+  paymentMethod  String    // CASH | BANK_TRANSFER | CREDIT | CUSTODY
+  cashAccountId  Int?
+  custodyId      Int?
+  costCenterId   Int?
+  journalEntryId Int?
+  expenseDate    DateTime  @default(now())
+  createdById    Int?
+  createdAt      DateTime  @default(now())
+
+  @@index([branchId, expenseDate])
+}
+
+model Voucher {
+  id             Int         @id @default(autoincrement())
+  branchId       Int
+  branch         Branch      @relation(fields: [branchId], references: [id])
+  voucherNumber  String      @unique
+  type           VoucherType
+  partyType      String      // CUSTOMER | SUPPLIER | EMPLOYEE | OTHER
+  customerId     Int?
+  customer       Customer?   @relation(fields: [customerId], references: [id])
+  supplierId     Int?
+  supplier       Supplier?   @relation(fields: [supplierId], references: [id])
+  cashAccountId  Int
+  contraAccount  String
+  amount         Decimal     @db.Decimal(14, 2)
+  description    String
+  journalEntryId Int?
+  voucherDate    DateTime    @default(now())
+  createdById    Int?
+  createdAt      DateTime    @default(now())
+
+  @@index([branchId, type, voucherDate])
+}
+
+model PettyCashCustody {
+  id             Int           @id @default(autoincrement())
+  branchId       Int
+  branch         Branch        @relation(fields: [branchId], references: [id])
+  employeeUserId Int
+  cashAccountId  Int
+  issuedAmount   Decimal       @db.Decimal(14, 2)
+  settledAmount  Decimal       @default(0) @db.Decimal(14, 2)
+  returnedAmount Decimal       @default(0) @db.Decimal(14, 2)
+  status         CustodyStatus @default(OPEN)
+  notes          String?
+  journalEntryId Int?
+  issuedAt       DateTime      @default(now())
+  closedAt       DateTime?
+
+  @@index([branchId, status])
+}
+
+// ==========================================
+// 9. PHASE 3: F&I, DIGITAL SHOWROOM, TREASURY & SUPPLY CHAIN
+// ==========================================
+
+model AddOnProduct {
+  id           Int            @id @default(autoincrement())
+  code         String         @unique
+  nameAr       String
+  nameEn       String
+  defaultPrice Decimal        @db.Decimal(14, 2)
+  vatRate      Decimal        @default(0.15) @db.Decimal(5, 4)
+  accountCode  String         @default("4105")
+  isActive     Boolean        @default(true)
+  invoiceItems InvoiceAddOn[]
+}
+
+model InvoiceAddOn {
+  id          Int          @id @default(autoincrement())
+  invoiceId   Int
+  invoice     Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId   Int
+  product     AddOnProduct @relation(fields: [productId], references: [id])
+  price       Decimal      @db.Decimal(14, 2)
+  vatAmount   Decimal      @db.Decimal(14, 2)
+  totalAmount Decimal      @db.Decimal(14, 2)
+
+  @@index([invoiceId])
+}
+
+model VehicleMedia {
+  id        Int      @id @default(autoincrement())
+  vehicleId Int
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  fileKey   String
+  url       String
+  mediaType String   @default("IMAGE") // IMAGE | VIDEO | INSPECTION_PDF
+  isPrimary Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([vehicleId])
+}
+
+model DocumentArchive {
+  id         Int       @id @default(autoincrement())
+  branchId   Int
+  branch     Branch    @relation(fields: [branchId], references: [id])
+  entityType String    // VEHICLE | CUSTOMER | SUPPLIER | BRANCH | EMPLOYEE
+  entityId   Int
+  docType    String    // CUSTOMS_CARD | ISTIMARA | CR | INSURANCE | ZATCA_CERT | CONTRACT
+  fileKey    String
+  url        String
+  expiresAt  DateTime?
+  uploadedBy Int?
+  createdAt  DateTime  @default(now())
+
+  @@index([branchId, expiresAt])
+  @@index([entityType, entityId])
+}
+
+model FixedAsset {
+  id               Int      @id @default(autoincrement())
+  branchId         Int
+  branch           Branch   @relation(fields: [branchId], references: [id])
+  assetCode        String   @unique
+  nameAr           String
+  category         String   // BUILDING | EQUIPMENT | FURNITURE | SERVICE_CAR | IT
+  purchaseDate     DateTime
+  purchaseCost     Decimal  @db.Decimal(14, 2)
+  salvageValue     Decimal  @default(0) @db.Decimal(14, 2)
+  usefulLifeMonths Int
+  accumulatedDep   Decimal  @default(0) @db.Decimal(14, 2)
+  status           String   @default("ACTIVE") // ACTIVE | DISPOSED | FULLY_DEPRECIATED
+  createdAt        DateTime @default(now())
+
+  @@index([branchId, status])
+}
+
+model PostDatedCheck {
+  id             Int       @id @default(autoincrement())
+  branchId       Int
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  direction      String    // RECEIVABLE | PAYABLE
+  checkNumber    String
+  bankName       String
+  dueDate        DateTime
+  amount         Decimal   @db.Decimal(14, 2)
+  customerId     Int?
+  customer       Customer? @relation(fields: [customerId], references: [id])
+  supplierId     Int?
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
+  status         String    @default("PENDING") // PENDING | CLEARED | BOUNCED | CANCELLED
+  journalEntryId Int?
+  createdAt      DateTime  @default(now())
+
+  @@index([branchId, status, dueDate])
+}
+
+model PurchaseOrder {
+  id           Int      @id @default(autoincrement())
+  branchId     Int
+  branch       Branch   @relation(fields: [branchId], references: [id])
+  poNumber     String   @unique
+  supplierId   Int
+  supplier     Supplier @relation(fields: [supplierId], references: [id])
+  status       String   @default("DRAFT") // DRAFT | APPROVED | PARTIALLY_RECEIVED | RECEIVED | CANCELLED
+  totalAmount  Decimal  @db.Decimal(14, 2)
+  currency     String   @default("SAR")
+  exchangeRate Decimal  @default(1) @db.Decimal(12, 6)
+  itemsJson    String
+  createdById  Int?
+  approvedById Int?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([branchId, status])
+}
+
+model LandedCostShipment {
+  id              Int      @id @default(autoincrement())
+  branchId        Int
+  branch          Branch   @relation(fields: [branchId], references: [id])
+  shipmentNumber  String   @unique
+  shippingCost    Decimal  @default(0) @db.Decimal(14, 2)
+  insuranceCost   Decimal  @default(0) @db.Decimal(14, 2)
+  customsDuty     Decimal  @default(0) @db.Decimal(14, 2)
+  clearanceFees   Decimal  @default(0) @db.Decimal(14, 2)
+  allocationBasis String   @default("BY_VALUE") // BY_VALUE | EQUAL
+  status          String   @default("OPEN") // OPEN | ALLOCATED
+  vehicleIdsJson  String
+  journalEntryId  Int?
+  createdAt       DateTime @default(now())
+
+  @@index([branchId, status])
+}
+
+model InventoryItem {
+  id        Int      @id @default(autoincrement())
+  branchId  Int
+  branch    Branch   @relation(fields: [branchId], references: [id])
+  sku       String
+  nameAr    String
+  quantity  Decimal  @default(0) @db.Decimal(14, 3)
+  avgCost   Decimal  @default(0) @db.Decimal(14, 2)
+  salePrice Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, sku])
+}
+
+// ==========================================
+// 10. PHASE 4: HR, PAYROLL, APPROVALS, COST CENTERS & PDI
+// ==========================================
+
+model Employee {
+  id             Int            @id @default(autoincrement())
+  branchId       Int
+  branch         Branch         @relation(fields: [branchId], references: [id])
+  userId         Int?           @unique
+  user           User?          @relation(fields: [userId], references: [id])
+  employeeNumber String         @unique
+  fullName       String
+  nationalId     String
+  jobTitle       String
+  basicSalary    Decimal        @db.Decimal(14, 2)
+  housingAllow   Decimal        @default(0) @db.Decimal(14, 2)
+  transportAllow Decimal        @default(0) @db.Decimal(14, 2)
+  gosiRateEmp    Decimal        @default(0.0975) @db.Decimal(5, 4)
+  gosiRateComp   Decimal        @default(0.1175) @db.Decimal(5, 4)
+  hireDate       DateTime
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  payslips       Payslip[]
+  loans          EmployeeLoan[]
+
+  @@index([branchId, isActive])
+}
+
+model EmployeeLoan {
+  id              Int      @id @default(autoincrement())
+  employeeId      Int
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  principalAmount Decimal  @db.Decimal(14, 2)
+  monthlyDeduction Decimal @db.Decimal(14, 2)
+  remainingAmount Decimal  @db.Decimal(14, 2)
+  status          String   @default("ACTIVE") // ACTIVE | PAID
+  issuedAt        DateTime @default(now())
+
+  @@index([employeeId, status])
+}
+
+model PayrollRun {
+  id             Int       @id @default(autoincrement())
+  branchId       Int
+  branch         Branch    @relation(fields: [branchId], references: [id])
+  year           Int
+  month          Int
+  status         String    @default("DRAFT") // DRAFT | APPROVED | POSTED | PAID
+  totalGross     Decimal   @db.Decimal(14, 2)
+  totalNet       Decimal   @db.Decimal(14, 2)
+  journalEntryId Int?
+  createdAt      DateTime  @default(now())
+  payslips       Payslip[]
+
+  @@unique([branchId, year, month])
+}
+
+model Payslip {
+  id               Int        @id @default(autoincrement())
+  payrollRunId     Int
+  payrollRun       PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employeeId       Int
+  employee         Employee   @relation(fields: [employeeId], references: [id])
+  basicSalary      Decimal    @db.Decimal(14, 2)
+  allowances       Decimal    @db.Decimal(14, 2)
+  commissionsTotal Decimal    @default(0) @db.Decimal(14, 2)
+  gosiDeduction    Decimal    @default(0) @db.Decimal(14, 2)
+  loanDeduction    Decimal    @default(0) @db.Decimal(14, 2)
+  netSalary        Decimal    @db.Decimal(14, 2)
+}
+
+model ApprovalRequest {
+  id           Int       @id @default(autoincrement())
+  branchId     Int
+  branch       Branch    @relation(fields: [branchId], references: [id])
+  actionType   String    // HIGH_DISCOUNT | JOURNAL_REVERSAL | DEPOSIT_REFUND | LARGE_PO | LARGE_VOUCHER
+  entityType   String
+  entityId     Int
+  payloadJson  String
+  requestedBy  Int
+  approverId   Int?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  decisionNote String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([branchId, status])
+}
+
+model CustomRole {
+  id              Int      @id @default(autoincrement())
+  name            String   @unique
+  permissionsJson String
+  createdAt       DateTime @default(now())
+  users           User[]
+}
+
+model CostCenter {
+  id       Int    @id @default(autoincrement())
+  branchId Int
+  branch   Branch @relation(fields: [branchId], references: [id])
+  code     String
+  nameAr   String
+
+  @@unique([branchId, code])
+}
+
+model VehicleReconditioningStep {
+  id               Int       @id @default(autoincrement())
+  branchId         Int
+  branch           Branch    @relation(fields: [branchId], references: [id])
+  vehicleId        Int
+  vehicle          Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  stage            String    // INSPECTION | MECHANICAL | BODY_PAINT | DETAILING | PHOTOGRAPHY | READY
+  status           String    @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED
+  cost             Decimal   @default(0) @db.Decimal(14, 2)
+  vehicleExpenseId Int?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  notes            String?
+
+  @@index([branchId, vehicleId, status])
+}
+
+// ==========================================
+// 11. PHASE 5: ENTERPRISE, CURRENCY, KEYS, SESSIONS, WEBHOOKS & MULTI-TENANCY
+// ==========================================
+
+model Organization {
+  id        Int        @id @default(autoincrement())
+  code      String     @unique
+  nameAr    String
+  nameEn    String
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  branches  Branch[]
+  users     User[]
+  accounts  Account[]
+  customers Customer[]
+  suppliers Supplier[]
+}
+
+model Currency {
+  id            Int            @id @default(autoincrement())
+  code          String         @unique // SAR | USD | AED | EUR
+  nameAr        String
+  symbol        String
+  isBase        Boolean        @default(false)
+  isActive      Boolean        @default(true)
+  exchangeRates ExchangeRate[]
+}
+
+model ExchangeRate {
+  id            Int      @id @default(autoincrement())
+  currencyId    Int
+  currency      Currency @relation(fields: [currencyId], references: [id], onDelete: Cascade)
+  rateToBase    Decimal  @db.Decimal(12, 6)
+  effectiveDate DateTime @default(now())
+
+  @@index([currencyId, effectiveDate])
+}
+
+model KeyCustodyLog {
+  id          Int       @id @default(autoincrement())
+  branchId    Int
+  branch      Branch    @relation(fields: [branchId], references: [id])
+  vehicleId   Int
+  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  keyType     String    @default("PRIMARY_KEY") // PRIMARY_KEY | SPARE_KEY | TEST_PLATE
+  holderName  String
+  holderUserId Int?
+  purpose     String    @default("VIEWING") // VIEWING | TEST_DRIVE | MAINTENANCE | DELIVERY
+  checkedOutAt DateTime @default(now())
+  returnedAt  DateTime?
+  notes       String?
+
+  @@index([branchId, vehicleId, returnedAt])
+}
+
+model UserSession {
+  id        Int       @id @default(autoincrement())
+  jti       String    @unique
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model ApiKey {
+  id          Int       @id @default(autoincrement())
+  name        String
+  keyHash     String    @unique
+  prefix      String
+  scopesJson  String    // ["vehicles:read", "showroom:read"]
+  isActive    Boolean   @default(true)
+  lastUsedAt  DateTime?
+  createdById Int?
+  createdAt   DateTime  @default(now())
+}
+
+model WebhookSubscription {
+  id              Int      @id @default(autoincrement())
+  name            String
+  targetUrl       String
+  secretEncrypted String
+  eventsJson      String   // ["vehicle.published", "vehicle.sold", "invoice.cleared"]
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
 }

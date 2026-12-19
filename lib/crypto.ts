@@ -3,11 +3,28 @@ import crypto from 'crypto';
 const DEV_FALLBACK_SECRET = 'autoerp-multi-branch-dev-secret-change-in-prod-2026';
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || process.env.AUTH_SECRET || DEV_FALLBACK_SECRET;
+  const secret = process.env.SESSION_SECRET || process.env.AUTH_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'Fatal: SESSION_SECRET (or AUTH_SECRET) environment variable must be set in production.'
+      );
+    }
+    return DEV_FALLBACK_SECRET;
+  }
+  return secret;
 }
 
 function getEncryptionKey(): Buffer {
-  const raw = process.env.APP_ENCRYPTION_KEY || getSessionSecret();
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'Fatal: APP_ENCRYPTION_KEY environment variable must be set in production.'
+      );
+    }
+    return crypto.createHash('sha256').update(getSessionSecret()).digest();
+  }
   return crypto.createHash('sha256').update(raw).digest();
 }
 
@@ -57,13 +74,22 @@ export function decryptSecret(cipherPayload: string): string {
 export interface SessionPayload {
   userId: number;
   email: string;
+  role?: string;
+  allowedBranchIds?: number[];
   exp: number;
 }
 
-export function signSessionToken(userId: number, email: string, ttlSeconds = 60 * 60 * 24 * 7): string {
+export function signSessionToken(
+  userId: number,
+  email: string,
+  ttlSeconds = 60 * 60 * 24 * 7,
+  claims?: { role?: string; allowedBranchIds?: number[] }
+): string {
   const payload: SessionPayload = {
     userId,
     email,
+    ...(claims?.role ? { role: claims.role } : {}),
+    ...(claims?.allowedBranchIds ? { allowedBranchIds: claims.allowedBranchIds } : {}),
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');

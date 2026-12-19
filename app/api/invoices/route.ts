@@ -16,6 +16,10 @@ import {
   submitBranchInvoiceToZatca,
 } from '@/lib/zatca/ZatcaBranchService';
 import { enqueueB2CReporting } from '@/lib/zatca/ZatcaQueueService';
+import {
+  createAdjustmentNoteSchema,
+  createSaleInvoiceSchema,
+} from '@/lib/validation/invoices';
 
 export async function GET(request: NextRequest) {
   try {
@@ -87,20 +91,21 @@ export async function POST(request: NextRequest) {
     const createdInvoice = await prisma.$transaction(async (tx) => {
       if (body.invoiceType === 'CREDIT_NOTE' || body.invoiceType === 'DEBIT_NOTE') {
         requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
+        const noteInput = createAdjustmentNoteSchema.parse(body);
         const noteRes = await postCreditOrDebitNote(tx, {
           branchId,
-          originalInvoiceId: parseInt(body.originalInvoiceId, 10),
-          noteType: body.invoiceType,
-          reason: body.reason || 'إشعار تسوية ضريبي',
-          amount: body.amount,
-          cashAccountId: body.cashAccountId ? parseInt(body.cashAccountId, 10) : null,
+          originalInvoiceId: noteInput.originalInvoiceId,
+          noteType: noteInput.invoiceType,
+          reason: noteInput.reason,
+          amount: noteInput.amount,
+          cashAccountId: noteInput.cashAccountId ?? null,
           createdById: scope.userId,
         });
 
         await logAudit(tx, {
           userId: scope.userId,
           branchId,
-          action: `CREATE_${body.invoiceType}`,
+          action: `CREATE_${noteInput.invoiceType}`,
           entity: 'Invoice',
           entityId: noteRes.noteInvoice.id,
           after: { invoiceNumber: noteRes.noteInvoice.invoiceNumber },
@@ -110,16 +115,18 @@ export async function POST(request: NextRequest) {
         return noteRes.noteInvoice;
       }
 
+      const saleInput = createSaleInvoiceSchema.parse(body);
+
       // Resolve or auto-create customer if customerName is provided inline
-      let customerId: number | null = body.customerId ? parseInt(body.customerId, 10) : null;
-      if (!customerId && body.customerName) {
+      let customerId: number | null = saleInput.customerId ?? null;
+      if (!customerId && saleInput.customerName) {
         const cust = await tx.customer.create({
           data: {
-            name: String(body.customerName).trim(),
-            customerType: body.customerTaxId?.trim().length === 15 ? 'COMPANY' : 'INDIVIDUAL',
-            taxId: body.customerTaxId ? String(body.customerTaxId).trim() : null,
-            phone: body.customerPhone || null,
-            address: body.customerAddress || null,
+            name: saleInput.customerName,
+            customerType: saleInput.customerTaxId?.length === 15 ? 'COMPANY' : 'INDIVIDUAL',
+            taxId: saleInput.customerTaxId || null,
+            phone: saleInput.customerPhone || null,
+            address: saleInput.customerAddress || null,
           },
         });
         customerId = cust.id;
@@ -127,22 +134,22 @@ export async function POST(request: NextRequest) {
 
       const saleRes = await postSaleInvoice(tx, {
         branchId,
-        vehicleId: parseInt(body.vehicleId, 10),
+        vehicleId: saleInput.vehicleId,
         customerId,
-        salesRepId: body.salesRepId ? parseInt(body.salesRepId, 10) : scope.userId,
-        salePrice: body.salePrice,
-        vatScheme: body.vatScheme || 'STANDARD',
-        vatRate: body.vatRate ?? '0.15',
-        paymentMethod: body.paymentMethod || 'CASH',
-        cashAccountId: body.cashAccountId ? parseInt(body.cashAccountId, 10) : null,
-        applyDepositId: body.applyDepositId ? parseInt(body.applyDepositId, 10) : null,
-        commissionRate: body.commissionRate ?? '0',
+        salesRepId: saleInput.salesRepId ?? scope.userId,
+        salePrice: saleInput.salePrice,
+        vatScheme: saleInput.vatScheme,
+        vatRate: saleInput.vatRate ?? '0.15',
+        paymentMethod: saleInput.paymentMethod,
+        cashAccountId: saleInput.cashAccountId ?? null,
+        applyDepositId: saleInput.applyDepositId ?? null,
+        commissionRate: saleInput.commissionRate ?? '0',
         createdById: scope.userId,
       });
 
-      if (body.bankApprovalId) {
+      if (saleInput.bankApprovalId) {
         await tx.bankApproval.updateMany({
-          where: { id: parseInt(body.bankApprovalId, 10), branchId },
+          where: { id: saleInput.bankApprovalId, branchId },
           data: { status: 'INVOICED', invoiceId: saleRes.invoice.id },
         });
       }

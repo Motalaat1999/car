@@ -1,0 +1,66 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autoerp-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://autoerp:autoerp_pass@postgres:5432/autoerp?schema=public
+      DIRECT_URL: postgresql://autoerp:autoerp_pass@postgres:5432/autoerp?schema=public
+      REDIS_URL: redis://redis:6379
+      SESSION_SECRET: ${SESSION_SECRET}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY}
+      CRON_SECRET: ${CRON_SECRET:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - autoerp-net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: autoerp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: autoerp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-autoerp_pass}
+      POSTGRES_DB: autoerp
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autoerp -d autoerp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - autoerp-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: autoerp-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - autoerp-net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  autoerp-net:
+    driver: bridge

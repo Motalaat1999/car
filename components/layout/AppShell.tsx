@@ -7,24 +7,34 @@ import {
   ArrowLeftRight,
   Award,
   BadgeDollarSign,
+  Banknote,
   BarChart3,
   BookOpen,
   Building2,
   Car,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  KeyRound,
   Landmark,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
+  Package,
   PackagePlus,
+  Plug,
   Receipt,
   Search,
+  ShieldAlert,
   ShieldCheck,
+  Ship,
   ShoppingBag,
+  Store,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -78,11 +88,20 @@ const NAV_GROUPS: NavGroup[] = [
       },
       { label: 'سيارات الأمانة', href: '/consignment', icon: ShoppingBag },
       { label: 'التحويلات بين الفروع', href: '/transfers', icon: ArrowLeftRight },
+      { label: 'تتبع المفاتيح والعرض', href: '/keys', icon: KeyRound },
+      { label: 'أوامر الشراء', href: '/purchase-orders', icon: ClipboardList, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'التكلفة الواصلة', href: '/landed-costs', icon: Ship, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'قطع الغيار والإكسسوارات', href: '/parts', icon: Package },
+      { label: 'ذكاء المخزون الراكد', href: '/analytics', icon: BarChart3, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
     ],
   },
   {
     title: 'المبيعات والعملاء',
     items: [
+      { label: 'العملاء المحتملون (CRM)', href: '/crm', icon: UserPlus },
+      { label: 'المناديب والأهداف', href: '/sales-reps', icon: Award },
+      { label: 'الاستبدال (Trade-In)', href: '/trade-ins', icon: ArrowLeftRight },
+      { label: 'المعرض الرقمي', href: '/showroom', icon: Store },
       { label: 'عروض الأسعار', href: '/quotes', icon: FileText },
       { label: 'سندات العربون', href: '/deposits', icon: Receipt },
       { label: 'التعميدات البنكية', href: '/bank-approvals', icon: Landmark },
@@ -111,7 +130,22 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Wallet,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
+      { label: 'المصروفات التشغيلية', href: '/accounting/expenses', icon: Receipt, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'السندات (قبض/صرف)', href: '/accounting/vouchers', icon: FileSpreadsheet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'العُهد النقدية', href: '/accounting/custodies', icon: Wallet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'الأصول الثابتة', href: '/fixed-assets', icon: Building2, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'الشيكات المؤجلة', href: '/checks', icon: Banknote, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
       { label: 'عمولات المناديب', href: '/accounting/commissions', icon: Award },
+    ],
+  },
+  {
+    title: 'الموارد البشرية والحوكمة',
+    items: [
+      { label: 'الموظفون والرواتب', href: '/hr', icon: Users, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
+      { label: 'الموافقات والحوكمة', href: '/approvals', icon: ShieldAlert, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER'] },
+      { label: 'الأدوار المخصصة', href: '/admin/roles', icon: ShieldCheck, roles: ['SUPER_ADMIN'] },
+      { label: 'الأمان و2FA والجلسات', href: '/admin/security', icon: Lock },
+      { label: 'التكامل والزكاة والإقفال', href: '/admin/integrations', icon: Plug, roles: ['SUPER_ADMIN', 'ACCOUNTANT'] },
     ],
   },
   {
@@ -222,7 +256,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? { vehicles: [], customers: [], invoices: [] }
       : searchResults;
 
-  if (pathname === '/login') {
+  if (pathname === '/login' || pathname.startsWith('/showroom')) {
     return <>{children}</>;
   }
 

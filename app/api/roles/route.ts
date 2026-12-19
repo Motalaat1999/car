@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+
+const createRoleSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  permissions: z.array(z.string().trim().min(3)).min(1),
+});
+
+export async function GET(request: NextRequest) {
+  try {
+    const scope = await resolveBranchScope(request);
+    requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER']);
+    const roles = await prisma.customRole.findMany({ orderBy: { id: 'asc' } });
+    return NextResponse.json(roles);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const scope = await resolveBranchScope(request);
+    requireRole(scope, ['SUPER_ADMIN']);
+    const body = createRoleSchema.parse(await request.json());
+
+    const created = await prisma.customRole.upsert({
+      where: { name: body.name },
+      update: { permissionsJson: JSON.stringify(body.permissions) },
+      create: { name: body.name, permissionsJson: JSON.stringify(body.permissions) },
+    });
+    return NextResponse.json(created, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

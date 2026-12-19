@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { handleApiError, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
 import { ReportService, type ReportMode } from '@/lib/reports/ReportService';
 
 export async function GET(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
+    requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
     const sp = request.nextUrl.searchParams;
 
     const rawMode = (sp.get('mode') || '') as ReportMode;

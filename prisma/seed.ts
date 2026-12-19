@@ -75,6 +75,14 @@ async function main() {
     { code: '1106', nameAr: 'مخزون السيارات المستعملة', nameEn: 'Used Vehicles Inventory', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
     { code: '1107', nameAr: 'سيارات في الطريق (ترانزيت)', nameEn: 'Vehicles in Transit', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
     { code: '1108', nameAr: 'ضريبة القيمة المضافة - مدخلات', nameEn: 'VAT Input Receivable', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+    { code: '1109', nameAr: 'عُهد الموظفين والمصاريف النثرية', nameEn: 'Employee Custodies & Petty Cash', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+    { code: '1110', nameAr: 'شيكات تحت التحصيل', nameEn: 'Checks Under Collection', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+    { code: '1111', nameAr: 'مخزون قطع الغيار والإكسسوارات', nameEn: 'Parts & Accessories Inventory', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+    { code: '1112', nameAr: 'اعتمادات وتكاليف استيراد قيد التسوية', nameEn: 'Import & Landed Cost Clearing', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+
+    // Fixed Assets (الأصول الثابتة)
+    { code: '1201', nameAr: 'الأصول الثابتة - التكلفة', nameEn: 'Fixed Assets - Cost', type: 'ASSET', normalSide: 'DEBIT', isSystem: true },
+    { code: '1202', nameAr: 'مجمع إهلاك الأصول الثابتة', nameEn: 'Accumulated Depreciation', type: 'ASSET', normalSide: 'CREDIT', isSystem: true },
 
     // Liabilities (الالتزامات)
     { code: '2101', nameAr: 'الموردون (الذمم الدائنة)', nameEn: 'Accounts Payable', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
@@ -83,6 +91,11 @@ async function main() {
     { code: '2104', nameAr: 'ضريبة القيمة المضافة - مخرجات', nameEn: 'VAT Output Liability', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
     { code: '2105', nameAr: 'ضريبة القيمة المضافة المستحقة للتسوية', nameEn: 'VAT Payable (Net Settlement)', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
     { code: '2106', nameAr: 'عمولات ومصروفات مستحقة', nameEn: 'Accrued Commissions & Expenses', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
+    { code: '2107', nameAr: 'شيكات مؤجلة تحت الدفع', nameEn: 'Post-Dated Checks Payable', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
+    { code: '2108', nameAr: 'رواتب وأجور مستحقة', nameEn: 'Salaries & Wages Payable', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
+    { code: '2109', nameAr: 'مستحقات التأمينات الاجتماعية', nameEn: 'GOSI Payable', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
+    { code: '2110', nameAr: 'مخصص مكافأة نهاية الخدمة', nameEn: 'End of Service Provision', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
+    { code: '2111', nameAr: 'مخصص الزكاة وضريبة الاستقطاع', nameEn: 'Zakat & WHT Payable', type: 'LIABILITY', normalSide: 'CREDIT', isSystem: true },
 
     // Equity (حقوق الملكية)
     { code: '3101', nameAr: 'رأس المال', nameEn: 'Share Capital', type: 'EQUITY', normalSide: 'CREDIT', isSystem: true },
@@ -93,12 +106,19 @@ async function main() {
     { code: '4102', nameAr: 'إيراد مبيعات السيارات المستعملة', nameEn: 'Used Vehicle Sales Revenue', type: 'REVENUE', normalSide: 'CREDIT', isSystem: true },
     { code: '4103', nameAr: 'إيراد عمولات بيع سيارات الأمانة', nameEn: 'Consignment Commission Revenue', type: 'REVENUE', normalSide: 'CREDIT', isSystem: true },
     { code: '4104', nameAr: 'مردودات ومسموحات المبيعات', nameEn: 'Sales Returns & Allowances', type: 'REVENUE', normalSide: 'DEBIT', isSystem: true },
+    { code: '4105', nameAr: 'إيرادات الإضافات والتأمين والتمويل', nameEn: 'Add-ons, Insurance & F&I Revenue', type: 'REVENUE', normalSide: 'CREDIT', isSystem: true },
+    { code: '4106', nameAr: 'أرباح فروق عملة', nameEn: 'Foreign Exchange Gain', type: 'REVENUE', normalSide: 'CREDIT', isSystem: true },
 
     // Expenses & COGS (التكاليف والمصروفات)
     { code: '5101', nameAr: 'تكلفة السيارات المباعة (COGS)', nameEn: 'Cost of Vehicles Sold', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
     { code: '5102', nameAr: 'مصروفات تشغيلية وإدارية', nameEn: 'Operating & Administrative Expenses', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
     { code: '5103', nameAr: 'مصروف عمولات مناديب المبيعات', nameEn: 'Sales Commissions Expense', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
     { code: '5104', nameAr: 'مصروفات نقل وتجهيز غير مرسملة', nameEn: 'Non-Capitalized Transport & Prep Expenses', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
+    { code: '5105', nameAr: 'مصروف الرواتب والأجور', nameEn: 'Salaries & Wages Expense', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
+    { code: '5106', nameAr: 'مصروف الإهلاك', nameEn: 'Depreciation Expense', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
+    { code: '5107', nameAr: 'مصروف نهاية الخدمة والتأمينات', nameEn: 'EOS & GOSI Expense', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
+    { code: '5108', nameAr: 'خسائر فروق عملة', nameEn: 'Foreign Exchange Loss', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
+    { code: '5109', nameAr: 'مصروف الزكاة', nameEn: 'Zakat Expense', type: 'EXPENSE', normalSide: 'DEBIT', isSystem: true },
   ];
 
   const accountMap = new Map<string, number>();
@@ -458,6 +478,35 @@ async function main() {
       where: { key: s.key },
       update: {},
       create: s,
+    });
+  }
+
+  // 9. Seed Default Add-on Products (F&I)
+  const addOns = [
+    { code: 'TINT-01', nameAr: 'تظليل عازل حراري', nameEn: 'Thermal Window Tint', defaultPrice: new Prisma.Decimal('1500.00') },
+    { code: 'PPF-01', nameAr: 'حماية طلاء نانو سيراميك', nameEn: 'Nano Ceramic Protection', defaultPrice: new Prisma.Decimal('3200.00') },
+    { code: 'WARR-EXT', nameAr: 'ضمان ممتد (سنتان إضافيتان)', nameEn: 'Extended Warranty (2 Years)', defaultPrice: new Prisma.Decimal('4500.00') },
+    { code: 'INS-01', nameAr: 'عمولة تأمين وتمويل', nameEn: 'Insurance & F&I Fee', defaultPrice: new Prisma.Decimal('800.00') },
+  ];
+  for (const a of addOns) {
+    await prisma.addOnProduct.upsert({
+      where: { code: a.code },
+      update: {},
+      create: { ...a, vatRate: new Prisma.Decimal('0.1500'), accountCode: '4105' },
+    });
+  }
+
+  // 10. Seed Default Currencies
+  const currencies = [
+    { code: 'SAR', nameAr: 'ريال سعودي', symbol: 'ر.س', isBase: true },
+    { code: 'USD', nameAr: 'دولار أمريكي', symbol: '$', isBase: false },
+    { code: 'AED', nameAr: 'درهم إماراتي', symbol: 'د.إ', isBase: false },
+  ];
+  for (const c of currencies) {
+    await prisma.currency.upsert({
+      where: { code: c.code },
+      update: {},
+      create: c,
     });
   }
 

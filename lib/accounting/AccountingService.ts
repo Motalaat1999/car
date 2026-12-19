@@ -36,19 +36,22 @@ export interface PreviewLine {
 
 async function assertPeriodOpen(
   tx: Prisma.TransactionClient,
-  date: Date
+  date: Date,
+  branchId?: number | null
 ): Promise<void> {
-  const period = await tx.accountingPeriod.findUnique({
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const period = await tx.accountingPeriod.findFirst({
     where: {
-      year_month: {
-        year: date.getFullYear(),
-        month: date.getMonth() + 1,
-      },
+      year,
+      month,
+      isClosed: true,
+      OR: branchId ? [{ branchId: null }, { branchId }] : [{ branchId: null }],
     },
   });
-  if (period?.isClosed) {
+  if (period) {
     throw new Error(
-      `الفترة المحاسبية (${date.getFullYear()}/${date.getMonth() + 1}) مغلقة ولا يمكن الترحيل فيها.`
+      `الفترة المحاسبية (${year}/${month}) مغلقة ولا يمكن الترحيل فيها.`
     );
   }
 }
@@ -137,7 +140,7 @@ export async function postJournalEntry(
   }
 ) {
   const entryDate = params.entryDate ?? new Date();
-  await assertPeriodOpen(tx, entryDate);
+  await assertPeriodOpen(tx, entryDate, params.branchId);
 
   if (!params.lines || params.lines.length < 2) {
     throw new Error('يجب أن يحتوي القيد المحاسبي على سطرين على الأقل.');

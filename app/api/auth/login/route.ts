@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifyPassword, signSessionToken } from '@/lib/crypto';
 import { SESSION_COOKIE_NAME, extractClientIp, logAudit, handleApiError } from '@/lib/auth';
+import { checkRateLimit, recordFailedAttempt, resetRateLimit } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,6 +17,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const ipAddress = extractClientIp(request) ?? 'unknown';
+    const rateLimitKey = `login:${ipAddress}:${email}`;
+    const rateCheck = await checkRateLimit(rateLimitKey, 5, 15 * 60);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        {
+          error: `تم تجاوز الحد المسموح لمحاولات الدخول الفاشلة. يرجى المحاولة بعد ${Math.ceil(rateCheck.retryAfterSeconds / 60)} دقيقة.`,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) },
+        }
+      );
+    }
+
     const user = await prisma.user.findUnique({
       where: { email },
       include: {
@@ -26,19 +42,38 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
+      await recordFailedAttempt(rateLimitKey, 15 * 60);
       return NextResponse.json(
         { error: 'بيانات الدخول غير صحيحة أو الحساب موقوف.' },
         { status: 401 }
       );
     }
 
-    const token = signSessionToken(user.id, user.email);
+    await resetRateLimit(rateLimitKey);
+
+    const activeAccesses = user.branchAccesses.filter((a) => a.branch.isActive);
+    const rolePriority: Record<string, number> = {
+      SUPER_ADMIN: 4,
+      BRANCH_MANAGER: 3,
+      ACCOUNTANT: 2,
+      SALES_REP: 1,
+    };
+    const highestRole = activeAccesses.reduce(
+      (best, a) => ((rolePriority[a.role] ?? 0) > (rolePriority[best] ?? 0) ? a.role : best),
+      'SALES_REP'
+    );
+    const allowedBranchIds = activeAccesses.map((a) => a.branchId);
+
+    const token = signSessionToken(user.id, user.email, 60 * 60 * 24 * 7, {
+      role: highestRole,
+      allowedBranchIds,
+    });
     await logAudit(prisma, {
       userId: user.id,
       action: 'LOGIN',
       entity: 'User',
       entityId: user.id,
-      ipAddress: extractClientIp(request),
+      ipAddress: ipAddress === 'unknown' ? null : ipAddress,
     });
 
     const response = NextResponse.json({
@@ -47,15 +82,13 @@ export async function POST(request: NextRequest) {
         name: user.name,
         email: user.email,
       },
-      branches: user.branchAccesses
-        .filter((a) => a.branch.isActive)
-        .map((a) => ({
-          branchId: a.branchId,
-          branchCode: a.branch.code,
-          branchNameAr: a.branch.nameAr,
-          role: a.role,
-          isMain: a.branch.isMain,
-        })),
+      branches: activeAccesses.map((a) => ({
+        branchId: a.branchId,
+        branchCode: a.branch.code,
+        branchNameAr: a.branch.nameAr,
+        role: a.role,
+        isMain: a.branch.isMain,
+      })),
     });
 
     const isHttps =
