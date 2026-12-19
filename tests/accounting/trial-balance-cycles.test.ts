@@ -369,7 +369,7 @@ describe('Comprehensive ERP Accounting Cycles Balance Check', () => {
       customerId: 1,
       createdById: 1,
     });
-    await clearOrBounceCheck(tx, { branchId: 1, checkId: chk.id, action: 'CLEAR', createdById: 1 });
+    await clearOrBounceCheck(tx, { branchId: 1, checkId: chk.check.id, action: 'CLEAR', createdById: 1 });
 
     // 7. Payroll Run
     await postPayrollRun(tx, { branchId: 1, payrollRunId: 1, createdById: 1 });
