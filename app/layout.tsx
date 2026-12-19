@@ -4,6 +4,7 @@ import { IBM_Plex_Sans_Arabic } from 'next/font/google';
 import { Toaster } from 'sonner';
 import { ErpProvider } from '@/components/providers/ErpProvider';
 import { AppShell } from '@/components/layout/AppShell';
+import { PwaRegister } from '@/components/providers/PwaRegister';
 import './globals.css';
 
 const ibmPlexArabic = IBM_Plex_Sans_Arabic({
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <AppShell>{children}</AppShell>
           </ErpProvider>
         </Suspense>
+        <PwaRegister />
         <Toaster position="top-center" richColors dir="rtl" />
       </body>
     </html>

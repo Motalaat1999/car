@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { formatSAR } from '@/lib/utils';
 
@@ -32,6 +33,11 @@ export default function HrPage() {
   const { buildUrl, activeBranchId } = useErp();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
+  const [employeeNumber, setEmployeeNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
+  const [basicSalary, setBasicSalary] = useState('');
 
   const load = useCallback(async () => {
     const [eRes, pRes] = await Promise.all([
@@ -47,6 +53,34 @@ export default function HrPage() {
     return () => clearTimeout(id);
   }, [load]);
 
+  const addEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(buildUrl('/api/employees'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        branchId: activeBranchId === 'ALL' ? undefined : activeBranchId,
+        employeeNumber,
+        fullName,
+        nationalId,
+        jobTitle,
+        basicSalary: Number(basicSalary),
+        housingAllow: 0,
+        transportAllow: 0,
+        hireDate: new Date().toISOString().slice(0, 10),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast.error(d.error || 'تعذر إضافة الموظف');
+    toast.success('تم إضافة الموظف');
+    setEmployeeNumber('');
+    setFullName('');
+    setNationalId('');
+    setJobTitle('');
+    setBasicSalary('');
+    load();
+  };
+
   const createPayroll = async () => {
     const now = new Date();
     const res = await fetch(buildUrl('/api/payroll'), {
@@ -59,10 +93,7 @@ export default function HrPage() {
       }),
     });
     const d = await res.json();
-    if (!res.ok) {
-      toast.error(d.error || 'تعذر إنشاء مسير الرواتب');
-      return;
-    }
+    if (!res.ok) return toast.error(d.error || 'تعذر إنشاء مسير الرواتب');
     toast.success('تم إنشاء مسير الرواتب (مسودة)');
     load();
   };
@@ -70,10 +101,7 @@ export default function HrPage() {
   const postRun = async (id: number) => {
     const res = await fetch(`/api/payroll/${id}/post`, { method: 'POST' });
     const d = await res.json();
-    if (!res.ok) {
-      toast.error(d.error || 'تعذر ترحيل المسير');
-      return;
-    }
+    if (!res.ok) return toast.error(d.error || 'تعذر ترحيل المسير');
     toast.success('تم ترحيل قيد الرواتب والعمولات والتأمينات');
     load();
   };
@@ -90,6 +118,20 @@ export default function HrPage() {
         </div>
         <Button onClick={createPayroll}>إنشاء مسير الشهر الحالي</Button>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">إضافة موظف جديد</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={addEmployee} className="grid grid-cols-1 md:grid-cols-6 gap-3">
+            <Input placeholder="الرقم الوظيفي (EMP-01)" value={employeeNumber} onChange={(e) => setEmployeeNumber(e.target.value)} required />
+            <Input placeholder="الاسم الكامل" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+            <Input placeholder="رقم الهوية" value={nationalId} onChange={(e) => setNationalId(e.target.value)} required />
+            <Input placeholder="المسمى الوظيفي" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} required />
+            <Input type="number" step="0.01" placeholder="الراتب الأساسي" value={basicSalary} onChange={(e) => setBasicSalary(e.target.value)} required />
+            <Button type="submit">إضافة</Button>
+          </form>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-base">مسيرات الرواتب</CardTitle></CardHeader>

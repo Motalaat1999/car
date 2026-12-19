@@ -74,6 +74,7 @@ export function decryptSecret(cipherPayload: string): string {
 export interface SessionPayload {
   userId: number;
   email: string;
+  jti?: string;
   role?: string;
   allowedBranchIds?: number[];
   exp: number;
@@ -83,11 +84,12 @@ export function signSessionToken(
   userId: number,
   email: string,
   ttlSeconds = 60 * 60 * 24 * 7,
-  claims?: { role?: string; allowedBranchIds?: number[] }
+  claims?: { jti?: string; role?: string; allowedBranchIds?: number[] }
 ): string {
   const payload: SessionPayload = {
     userId,
     email,
+    ...(claims?.jti ? { jti: claims.jti } : {}),
     ...(claims?.role ? { role: claims.role } : {}),
     ...(claims?.allowedBranchIds ? { allowedBranchIds: claims.allowedBranchIds } : {}),
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { maskSensitiveFields } from '@/lib/privacy';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
       take: limit,
     });
 
-    return NextResponse.json(logs);
+    return NextResponse.json(maskSensitiveFields(logs, scope.isSuperAdmin));
   } catch (error) {
     return handleApiError(error);
   }

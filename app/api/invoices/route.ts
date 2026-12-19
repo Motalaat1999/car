@@ -20,6 +20,7 @@ import {
   createAdjustmentNoteSchema,
   createSaleInvoiceSchema,
 } from '@/lib/validation/invoices';
+import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 
 export async function GET(request: NextRequest) {
   try {
@@ -143,6 +144,8 @@ export async function POST(request: NextRequest) {
         paymentMethod: saleInput.paymentMethod,
         cashAccountId: saleInput.cashAccountId ?? null,
         applyDepositId: saleInput.applyDepositId ?? null,
+        tradeInAppraisalId: saleInput.tradeInAppraisalId ?? null,
+        addOns: saleInput.addOns,
         commissionRate: saleInput.commissionRate ?? '0',
         createdById: scope.userId,
       });
@@ -197,8 +200,19 @@ export async function POST(request: NextRequest) {
         vehicle: true,
         customer: true,
         salesRep: { select: { id: true, name: true } },
+        addOns: { include: { product: true } },
       },
     });
+
+    if (fresh?.vehicleId && createdInvoice.invoiceType.startsWith('SALE_')) {
+      void dispatchWebhookEvent('vehicle.sold', {
+        vehicleId: fresh.vehicleId,
+        invoiceId: fresh.id,
+        invoiceNumber: fresh.invoiceNumber,
+        branchId: fresh.branchId,
+        totalAmount: fresh.totalAmount.toString(),
+      }).catch(() => {});
+    }
 
     return NextResponse.json(
       {

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { formatSAR } from '@/lib/utils';
 
@@ -23,6 +24,11 @@ interface AssetItem {
 export default function FixedAssetsPage() {
   const { buildUrl, activeBranchId } = useErp();
   const [assets, setAssets] = useState<AssetItem[]>([]);
+  const [assetCode, setAssetCode] = useState('');
+  const [nameAr, setNameAr] = useState('');
+  const [category, setCategory] = useState<'EQUIPMENT' | 'BUILDING' | 'FURNITURE' | 'SERVICE_CAR' | 'IT'>('EQUIPMENT');
+  const [purchaseCost, setPurchaseCost] = useState('');
+  const [usefulLifeMonths, setUsefulLifeMonths] = useState('60');
 
   const load = useCallback(async () => {
     const res = await fetch(buildUrl('/api/fixed-assets'));
@@ -34,6 +40,31 @@ export default function FixedAssetsPage() {
     return () => clearTimeout(id);
   }, [load]);
 
+  const addAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(buildUrl('/api/fixed-assets'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        branchId: activeBranchId === 'ALL' ? undefined : activeBranchId,
+        assetCode,
+        nameAr,
+        category,
+        purchaseDate: new Date().toISOString().slice(0, 10),
+        purchaseCost: Number(purchaseCost),
+        salvageValue: 0,
+        usefulLifeMonths: Number(usefulLifeMonths),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast.error(d.error || 'تعذر إضافة الأصل');
+    toast.success('تم تسجيل الأصل الثابت');
+    setAssetCode('');
+    setNameAr('');
+    setPurchaseCost('');
+    load();
+  };
+
   const runDep = async () => {
     const res = await fetch(buildUrl('/api/fixed-assets/depreciate'), {
       method: 'POST',
@@ -41,10 +72,7 @@ export default function FixedAssetsPage() {
       body: JSON.stringify({ branchId: activeBranchId === 'ALL' ? undefined : activeBranchId }),
     });
     const d = await res.json();
-    if (!res.ok) {
-      toast.error(d.error || 'تعذر تشغيل الإهلاك');
-      return;
-    }
+    if (!res.ok) return toast.error(d.error || 'تعذر تشغيل الإهلاك');
     toast.success(`تم إهلاك ${d.assetsProcessed} أصل بقيمة ${d.totalDepreciation} ر.س`);
     load();
   };
@@ -55,7 +83,7 @@ export default function FixedAssetsPage() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Building2 className="h-6 w-6 text-slate-700" />
-            الأصول الثابتة والإهلاك (`1201` / `1202`)
+            الأصول الثابتة والإهلاك (1201 / 1202)
           </h1>
           <p className="text-sm text-slate-500">حساب الإهلاك الشهري تلقائياً بالقسط الثابت</p>
         </div>
@@ -64,6 +92,26 @@ export default function FixedAssetsPage() {
           تشغيل الإهلاك الشهري
         </Button>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">إضافة أصل ثابت</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={addAsset} className="grid grid-cols-1 md:grid-cols-6 gap-3">
+            <Input placeholder="الكود (FA-001)" value={assetCode} onChange={(e) => setAssetCode(e.target.value)} required />
+            <Input placeholder="اسم الأصل" value={nameAr} onChange={(e) => setNameAr(e.target.value)} required />
+            <select className="rounded-md border px-3 text-sm bg-white" value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
+              <option value="EQUIPMENT">معدات</option>
+              <option value="BUILDING">مباني</option>
+              <option value="FURNITURE">أثاث</option>
+              <option value="SERVICE_CAR">سيارة خدمة</option>
+              <option value="IT">تقنية</option>
+            </select>
+            <Input type="number" step="0.01" placeholder="التكلفة" value={purchaseCost} onChange={(e) => setPurchaseCost(e.target.value)} required />
+            <Input type="number" placeholder="العمر (أشهر)" value={usefulLifeMonths} onChange={(e) => setUsefulLifeMonths(e.target.value)} required />
+            <Button type="submit">إضافة الأصل</Button>
+          </form>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-base">سجل الأصول الثابتة</CardTitle></CardHeader>

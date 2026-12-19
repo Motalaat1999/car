@@ -56,6 +56,9 @@ export interface AuthContext {
   highestRole: UserRole;
   allowedBranchIds: number[];
   branches: BranchAccessInfo[];
+  organizationId: number | null;
+  customPermissions: string[];
+  jti?: string;
 }
 
 export interface BranchScopeContext extends AuthContext {
@@ -111,15 +114,27 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
     throw new HttpError(401, 'انتهت صلاحية الجلسة أو الرمز غير صالح.');
   }
 
+  // Verify jti against UserSession if present (supports instant Revoke All)
+  if (payload.jti) {
+    const activeSession = await prisma.userSession.findUnique({
+      where: { jti: payload.jti },
+      select: { revokedAt: true, expiresAt: true },
+    });
+    if (!activeSession || activeSession.revokedAt || activeSession.expiresAt <= new Date()) {
+      throw new HttpError(401, 'تم إنهاء هذه الجلسة. يرجى تسجيل الدخول مجدداً.');
+    }
+  }
+
   const cache = getAuthCache();
   const cached = cache.get(payload.userId);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.ctx;
+    return { ...cached.ctx, ...(payload.jti ? { jti: payload.jti } : {}) };
   }
 
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
     include: {
+      customRole: { select: { permissionsJson: true } },
       branchAccesses: {
         include: {
           branch: true,
@@ -141,9 +156,12 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
 
   let branches: BranchAccessInfo[];
   if (isSuperAdmin) {
-    // SUPER_ADMIN automatically has access to all active branches
+    // SUPER_ADMIN automatically has access to all active branches (scoped to organization if assigned)
     const allActiveBranches = await prisma.branch.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...(user.organizationId ? { organizationId: user.organizationId } : {}),
+      },
       orderBy: [{ isMain: 'desc' }, { id: 'asc' }],
     });
     branches = allActiveBranches.map((b) => ({
@@ -167,6 +185,18 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
 
   const highestRole = getHighestRole(branches.map((b) => b.role));
 
+  let customPermissions: string[] = [];
+  if (user.customRole?.permissionsJson) {
+    try {
+      const parsed = JSON.parse(user.customRole.permissionsJson);
+      if (Array.isArray(parsed)) {
+        customPermissions = parsed.map((p) => String(p));
+      }
+    } catch {
+      customPermissions = [];
+    }
+  }
+
   const ctx: AuthContext = {
     userId: user.id,
     name: user.name,
@@ -175,6 +205,9 @@ export async function getAuthContext(request?: NextRequest | Request): Promise<A
     highestRole,
     allowedBranchIds: branches.map((b) => b.branchId),
     branches,
+    organizationId: user.organizationId ?? null,
+    customPermissions,
+    ...(payload.jti ? { jti: payload.jti } : {}),
   };
 
   cache.set(user.id, { ctx, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
@@ -252,6 +285,25 @@ export function requireRole(scope: BranchScopeContext, allowedRoles: UserRole[])
       `غير مصرح: دورك الحالي (${scope.effectiveRole}) لا يملك صلاحية تنفيذ هذا الإجراء.`
     );
   }
+}
+
+const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, string[]> = {
+  SUPER_ADMIN: ['*'],
+  BRANCH_MANAGER: ['vehicles:read', 'vehicles:write', 'reports:read', 'leads:write', 'approvals:decide'],
+  ACCOUNTANT: ['vehicles:read', 'reports:read', 'journal:read', 'journal:reverse', 'vouchers:write'],
+  SALES_REP: ['vehicles:read', 'leads:write', 'quotes:write', 'invoices:create'],
+};
+
+export function requirePermission(scope: BranchScopeContext, permission: string): void {
+  if (scope.isSuperAdmin) return;
+  if (scope.customPermissions.includes('*') || scope.customPermissions.includes(permission)) {
+    return;
+  }
+  const roleDefaults = DEFAULT_ROLE_PERMISSIONS[scope.effectiveRole] ?? [];
+  if (roleDefaults.includes('*') || roleDefaults.includes(permission)) {
+    return;
+  }
+  throw new HttpError(403, `غير مصرح: تفتقر للصلاحية المطلوبة (${permission}).`);
 }
 
 export function assertBranchAccess(scope: AuthContext, branchId: number): UserRole {

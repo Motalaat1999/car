@@ -25,6 +25,15 @@ export const createSaleInvoiceSchema = z
     cashAccountId: z.coerce.number().int().positive().optional().nullable(),
     applyDepositId: z.coerce.number().int().positive().optional().nullable(),
     bankApprovalId: z.coerce.number().int().positive().optional().nullable(),
+    tradeInAppraisalId: z.coerce.number().int().positive().optional().nullable(),
+    addOns: z
+      .array(
+        z.object({
+          productId: z.coerce.number().int().positive(),
+          price: z.coerce.number().min(0).optional(),
+        })
+      )
+      .optional(),
     commissionRate: z.union([z.string(), z.number()]).optional(),
   })
   .superRefine((data, ctx) => {

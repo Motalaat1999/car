@@ -794,6 +794,8 @@ export async function postSaleInvoice(
     paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'CREDIT' | 'FINANCING';
     cashAccountId?: number | null;
     applyDepositId?: number | null;
+    tradeInAppraisalId?: number | null;
+    addOns?: Array<{ productId: number; price?: DecimalInput }>;
     commissionRate?: DecimalInput;
     createdById?: number | null;
   }
@@ -848,16 +850,142 @@ export async function postSaleInvoice(
     activeDepositAmount: activeDeposit?.amount ?? 0,
   });
 
-  if (preliminaryCashImpact && params.cashAccountId && calc.netPayableAfterDeposit.gt(0)) {
+  // Resolve optional F&I / Add-On products inside the same transaction
+  const resolvedAddOns: Array<{
+    productId: number;
+    accountCode: string;
+    nameAr: string;
+    price: Decimal;
+    vatAmount: Decimal;
+    totalAmount: Decimal;
+  }> = [];
+  let addOnsSubtotal = new Decimal(0);
+  let addOnsVat = new Decimal(0);
+  if (params.addOns && params.addOns.length > 0) {
+    const productIds = params.addOns.map((a) => a.productId);
+    const products = await tx.addOnProduct.findMany({
+      where: { id: { in: productIds }, isActive: true },
+    });
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    for (const item of params.addOns) {
+      const prod = prodMap.get(item.productId);
+      if (!prod) continue;
+      const price = roundMoney(item.price !== undefined ? item.price : prod.defaultPrice);
+      if (price.lte(0)) continue;
+      const vatAmt = roundMoney(price.times(toDec(prod.vatRate)));
+      const totalAmt = roundMoney(price.plus(vatAmt));
+      addOnsSubtotal = addOnsSubtotal.plus(price);
+      addOnsVat = addOnsVat.plus(vatAmt);
+      resolvedAddOns.push({
+        productId: prod.id,
+        accountCode: prod.accountCode || Acc.AddOnAndFiRevenue,
+        nameAr: prod.nameAr,
+        price,
+        vatAmount: vatAmt,
+        totalAmount: totalAmt,
+      });
+    }
+  }
+  const addOnsTotal = roundMoney(addOnsSubtotal.plus(addOnsVat));
+
+  // Resolve optional approved Trade-In appraisal to net against invoice
+  let tradeInValue = new Decimal(0);
+  let tradeInRecord: { id: number; vin: string; make: string; model: string; year: number; mileage: number } | null = null;
+  if (params.tradeInAppraisalId) {
+    const appraisal = await tx.tradeInAppraisal.findUnique({
+      where: { id: params.tradeInAppraisalId },
+    });
+    if (!appraisal || appraisal.branchId !== params.branchId) {
+      throw new Error('طلب تقييم الاستبدال غير موجود في هذا الفرع.');
+    }
+    if (appraisal.status !== 'APPROVED') {
+      throw new Error('يجب اعتماد تقييم الاستبدال قبل تطبيقه في فاتورة البيع.');
+    }
+    tradeInValue = roundMoney(appraisal.approvedValue ?? appraisal.estimatedValue);
+    tradeInRecord = appraisal;
+  }
+
+  const combinedSubtotal = roundMoney(calc.subtotal.plus(addOnsSubtotal));
+  const combinedVat = roundMoney(calc.vatAmount.plus(addOnsVat));
+  const combinedTotal = roundMoney(calc.totalAmount.plus(addOnsTotal));
+  const netCashPayable = roundMoney(
+    Decimal.max(0, combinedTotal.minus(calc.depositApplied).minus(tradeInValue))
+  );
+
+  // Adjust debit line (cash/bank/AR/finance) to account for add-ons and trade-in
+  const debitAccountDefault =
+    params.paymentMethod === 'CREDIT'
+      ? Acc.AR
+      : params.paymentMethod === 'FINANCING'
+      ? Acc.FinanceReceivable
+      : params.paymentMethod === 'BANK_TRANSFER'
+      ? Acc.Bank
+      : Acc.Cash;
+
+  if (calc.lines[0]) {
+    calc.lines[0].debit = netCashPayable;
+    if (netCashPayable.lte(0)) {
+      calc.lines.shift();
+    }
+  }
+
+  for (const addOn of resolvedAddOns) {
+    calc.lines.push({
+      accountCode: addOn.accountCode,
+      credit: addOn.price,
+      vehicleId: vehicle.id,
+      customerId: customer?.id ?? null,
+      description: `إضافة/تمويل: ${addOn.nameAr}`,
+    });
+    if (addOn.vatAmount.gt(0)) {
+      calc.lines.push({
+        accountCode: Acc.VATOutput,
+        credit: addOn.vatAmount,
+        vehicleId: vehicle.id,
+        customerId: customer?.id ?? null,
+        description: `ضريبة إضافة: ${addOn.nameAr}`,
+      });
+    }
+  }
+
+  let createdTradeInVehicleId: number | null = null;
+  if (tradeInRecord && tradeInValue.gt(0)) {
+    const tiVehicle = await tx.vehicle.create({
+      data: {
+        branchId: params.branchId,
+        vin: tradeInRecord.vin.toUpperCase(),
+        make: tradeInRecord.make,
+        model: tradeInRecord.model,
+        year: tradeInRecord.year,
+        mileage: tradeInRecord.mileage,
+        condition: 'USED',
+        ownershipType: 'OWNED',
+        originalPurchasePrice: toPrismaDecimal(tradeInValue),
+        capitalizedExpenses: toPrismaDecimal(0),
+        status: 'AVAILABLE',
+        notes: `مستلمة عن طريق استبدال في فاتورة بيع (Trade-In #${tradeInRecord.id})`,
+      },
+    });
+    createdTradeInVehicleId = tiVehicle.id;
+    calc.lines.push({
+      accountCode: Acc.UsedInventory,
+      debit: tradeInValue,
+      vehicleId: tiVehicle.id,
+      customerId: customer?.id ?? null,
+      description: `سيارة استبدال ${tradeInRecord.make} ${tradeInRecord.model} (${tradeInRecord.vin})`,
+    });
+  }
+
+  if (preliminaryCashImpact && params.cashAccountId && netCashPayable.gt(0)) {
     const res = await adjustCashAccountBalance(
       tx,
       params.cashAccountId,
       params.branchId,
-      calc.netPayableAfterDeposit
+      netCashPayable
     );
     cashAccountCode = res.accountCode;
     // Update debit account code in calc lines if cashAccount mapped to a different code
-    if (cashAccountCode !== (params.paymentMethod === 'BANK_TRANSFER' ? Acc.Bank : Acc.Cash)) {
+    if (calc.lines[0] && cashAccountCode !== debitAccountDefault) {
       calc.lines[0].accountCode = cashAccountCode;
     }
   }
@@ -884,10 +1012,10 @@ export async function postSaleInvoice(
 
   const paidAmount =
     params.paymentMethod === 'CASH' || params.paymentMethod === 'BANK_TRANSFER'
-      ? calc.totalAmount
-      : calc.depositApplied;
+      ? combinedTotal
+      : roundMoney(calc.depositApplied.plus(tradeInValue));
 
-  const status = paidAmount.gte(calc.totalAmount)
+  const status = paidAmount.gte(combinedTotal)
     ? 'PAID'
     : paidAmount.gt(0)
     ? 'PARTIALLY_PAID'
@@ -905,10 +1033,10 @@ export async function postSaleInvoice(
       salesRepId: params.salesRepId ?? null,
       cashAccountId: params.cashAccountId ?? null,
       depositApplied: toPrismaDecimal(calc.depositApplied),
-      subtotal: toPrismaDecimal(calc.subtotal),
+      subtotal: toPrismaDecimal(combinedSubtotal),
       vatRate: new Prisma.Decimal(calc.vatRate.toFixed(4)),
-      vatAmount: toPrismaDecimal(calc.vatAmount),
-      totalAmount: toPrismaDecimal(calc.totalAmount),
+      vatAmount: toPrismaDecimal(combinedVat),
+      totalAmount: toPrismaDecimal(combinedTotal),
       vatScheme: params.vatScheme,
       marginBase: calc.marginBase ? toPrismaDecimal(calc.marginBase) : null,
       costSnapshot: toPrismaDecimal(calc.costSnapshot),
@@ -920,6 +1048,30 @@ export async function postSaleInvoice(
       createdById: params.createdById ?? null,
     },
   });
+
+  if (resolvedAddOns.length > 0) {
+    await tx.invoiceAddOn.createMany({
+      data: resolvedAddOns.map((a) => ({
+        invoiceId: invoice.id,
+        productId: a.productId,
+        price: toPrismaDecimal(a.price),
+        vatAmount: toPrismaDecimal(a.vatAmount),
+        totalAmount: toPrismaDecimal(a.totalAmount),
+      })),
+    });
+  }
+
+  if (tradeInRecord && createdTradeInVehicleId) {
+    await tx.tradeInAppraisal.update({
+      where: { id: tradeInRecord.id },
+      data: {
+        status: 'CONVERTED_TO_INVENTORY',
+        createdVehicleId: createdTradeInVehicleId,
+        appliedInvoiceId: invoice.id,
+        approvedById: params.createdById ?? null,
+      },
+    });
+  }
 
   await tx.vehicle.update({
     where: { id: vehicle.id },

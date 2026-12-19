@@ -84,3 +84,65 @@ export async function POST(
     return handleApiError(error);
   }
 }
+
+const patchStepSchema = z.object({
+  stepId: z.coerce.number().int().positive(),
+  status: z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED']),
+  cost: z.coerce.number().min(0).optional(),
+  cashAccountId: z.coerce.number().int().positive().optional().nullable(),
+  notes: z.string().max(400).optional().nullable(),
+});
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const scope = await resolveBranchScope(request);
+    requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
+    const { id } = await context.params;
+    const vehicleId = parseInt(id, 10);
+    const body = patchStepSchema.parse(await request.json());
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.vehicleReconditioningStep.findFirst({
+        where: { id: body.stepId, vehicleId, branchId: { in: scope.branchFilterIds } },
+      });
+      if (!existing) throw new Error('مرحلة التجهيز غير موجودة.');
+
+      const effectiveCost = body.cost !== undefined ? body.cost : Number(existing.cost);
+      let vehicleExpenseId = existing.vehicleExpenseId;
+
+      if (body.status === 'COMPLETED' && effectiveCost > 0 && !vehicleExpenseId) {
+        const expRes = await postVehicleExpense(tx, {
+          branchId: existing.branchId,
+          vehicleId,
+          category: 'MAINTENANCE',
+          description: `تجهيز سيارة (PDI) — مرحلة ${existing.stage}`,
+          amount: effectiveCost,
+          vatRate: '0',
+          isCapitalized: true,
+          cashAccountId: body.cashAccountId ?? null,
+          createdById: scope.userId,
+        });
+        vehicleExpenseId = expRes.expense.id;
+      }
+
+      return tx.vehicleReconditioningStep.update({
+        where: { id: existing.id },
+        data: {
+          status: body.status,
+          cost: toPrismaDecimal(effectiveCost),
+          vehicleExpenseId,
+          startedAt: body.status === 'IN_PROGRESS' ? existing.startedAt ?? new Date() : existing.startedAt,
+          completedAt: body.status === 'COMPLETED' ? new Date() : existing.completedAt,
+          notes: body.notes !== undefined ? body.notes : existing.notes,
+        },
+      });
+    });
+
+    return NextResponse.json(updated);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

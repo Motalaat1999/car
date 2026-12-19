@@ -22,6 +22,7 @@ import { prisma } from '@/lib/prisma';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { roundMoney, toDec } from '@/lib/money';
 import { generateZatcaQR } from '@/lib/zatca';
+import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 
 const DEFAULT_PIH =
   'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
@@ -258,6 +259,7 @@ export async function signBranchInvoice(invoiceId: number) {
         customer: true,
         vehicle: true,
         originalInvoice: true,
+        addOns: { include: { product: true } },
       },
     });
 
@@ -340,14 +342,24 @@ export async function signBranchInvoice(invoiceId: number) {
       ? `${invoice.vehicle.make} ${invoice.vehicle.model} ${invoice.vehicle.year} - VIN: ${invoice.vehicle.vin}`
       : 'مبيعات سيارات';
 
+    // Subtract add-on totals from the vehicle line so XML line sums match invoice header exactly
+    const addOnsSumSubtotal = roundMoney(
+      (invoice.addOns ?? []).reduce((acc, a) => acc.plus(toDec(a.price)), toDec(0))
+    ).toNumber();
+    const addOnsSumVat = roundMoney(
+      (invoice.addOns ?? []).reduce((acc, a) => acc.plus(toDec(a.vatAmount)), toDec(0))
+    ).toNumber();
+    const vehicleLineSubtotal = Math.max(0, roundMoney(toDec(subtotal).minus(addOnsSumSubtotal)).toNumber());
+    const vehicleLineVat = Math.max(0, roundMoney(toDec(vatAmount).minus(addOnsSumVat)).toNumber());
+
     if (invoice.vatScheme === 'PROFIT_MARGIN' && invoice.marginBase) {
-      // Used vehicle Profit Margin Scheme: taxable portion = marginBase - vatAmount, remainder is out-of-scope ('O')
-      const marginNet = Math.max(0, roundMoney(toDec(invoice.marginBase).minus(vatAmount)).toNumber());
-      const nonTaxableBase = Math.max(0, roundMoney(toDec(subtotal).minus(marginNet)).toNumber());
+      // Used vehicle Profit Margin Scheme: taxable portion = marginBase - vehicleLineVat, remainder is out-of-scope ('O')
+      const marginNet = Math.max(0, roundMoney(toDec(invoice.marginBase).minus(vehicleLineVat)).toNumber());
+      const nonTaxableBase = Math.max(0, roundMoney(toDec(vehicleLineSubtotal).minus(marginNet)).toNumber());
 
       taxSubtotals = [
         {
-          taxableAmount: marginNet,
+          taxableAmount: marginNet + addOnsSumSubtotal,
           taxAmount: vatAmount,
           percent: vatRate * 100,
           taxCategoryId: 'S',
@@ -367,12 +379,12 @@ export async function signBranchInvoice(invoiceId: number) {
           id: 1,
           quantity: 1,
           unitCode: 'C62',
-          lineExtensionAmount: subtotal,
-          taxAmount: vatAmount,
+          lineExtensionAmount: vehicleLineSubtotal,
+          taxAmount: vehicleLineVat,
           itemName: `${itemName} (ضريبة هامش الربح)`,
           taxCategoryId: 'S',
           taxPercent: vatRate * 100,
-          priceAmount: subtotal,
+          priceAmount: vehicleLineSubtotal,
         },
       ];
     } else {
@@ -397,14 +409,35 @@ export async function signBranchInvoice(invoiceId: number) {
           id: 1,
           quantity: 1,
           unitCode: 'C62',
-          lineExtensionAmount: subtotal,
-          taxAmount: vatAmount,
+          lineExtensionAmount: vehicleLineSubtotal,
+          taxAmount: vehicleLineVat,
           itemName,
           taxCategoryId: categoryId,
           taxPercent: categoryId === 'S' ? vatRate * 100 : 0,
-          priceAmount: subtotal,
+          priceAmount: vehicleLineSubtotal,
         },
       ];
+    }
+
+    // Append F&I / Add-On products as independent ZATCA XML line items
+    if (invoice.addOns && invoice.addOns.length > 0) {
+      let nextLineId = invoiceLines.length + 1;
+      for (const addOn of invoice.addOns) {
+        const linePrice = roundMoney(addOn.price).toNumber();
+        const lineVat = roundMoney(addOn.vatAmount).toNumber();
+        const linePct = roundMoney(toDec(addOn.product.vatRate).times(100)).toNumber();
+        invoiceLines.push({
+          id: nextLineId++,
+          quantity: 1,
+          unitCode: 'C62',
+          lineExtensionAmount: linePrice,
+          taxAmount: lineVat,
+          itemName: addOn.product.nameAr,
+          taxCategoryId: lineVat > 0 ? 'S' : 'Z',
+          taxPercent: linePct,
+          priceAmount: linePrice,
+        });
+      }
     }
 
     const baseData: InvoiceData = {
@@ -582,6 +615,16 @@ export async function submitBranchInvoiceToZatca(invoiceId: number) {
         zatcaErrors: errors,
       },
     });
+
+    if (result.success) {
+      void dispatchWebhookEvent('invoice.cleared', {
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        branchId: invoice.branchId,
+        status,
+        totalAmount: invoice.totalAmount.toString(),
+      }).catch(() => {});
+    }
 
     return {
       success: result.success,

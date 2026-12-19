@@ -81,6 +81,8 @@ describe('RBAC, branch isolation, and validation security', () => {
       activeBranchId: 1,
       branchFilterIds: [1],
       effectiveRole: 'SALES_REP',
+      organizationId: null,
+      customPermissions: [],
       ipAddress: null,
     };
 

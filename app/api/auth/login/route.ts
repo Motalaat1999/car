@@ -1,8 +1,10 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { verifyPassword, signSessionToken } from '@/lib/crypto';
+import { decryptSecret, verifyPassword, signSessionToken } from '@/lib/crypto';
 import { SESSION_COOKIE_NAME, extractClientIp, logAudit, handleApiError } from '@/lib/auth';
 import { checkRateLimit, recordFailedAttempt, resetRateLimit } from '@/lib/rate-limit';
+import { verifyTotpCode } from '@/lib/security/totp';
 
 export async function POST(request: NextRequest) {
   try {
@@ -51,6 +53,25 @@ export async function POST(request: NextRequest) {
 
     await resetRateLimit(rateLimitKey);
 
+    // Enforce 2FA / TOTP if enabled on this user account
+    if (user.totpEnabled && user.totpSecretEncrypted) {
+      const totpToken = String(body.totpToken || '').trim();
+      if (!totpToken) {
+        return NextResponse.json(
+          { error: 'يرجى إدخال رمز المصادقة الثنائية (2FA).', requires2FA: true },
+          { status: 401 }
+        );
+      }
+      const secret = decryptSecret(user.totpSecretEncrypted);
+      if (!verifyTotpCode(secret, totpToken)) {
+        await recordFailedAttempt(rateLimitKey, 15 * 60);
+        return NextResponse.json(
+          { error: 'رمز المصادقة الثنائية (2FA) غير صحيح.', requires2FA: true },
+          { status: 401 }
+        );
+      }
+    }
+
     const activeAccesses = user.branchAccesses.filter((a) => a.branch.isActive);
     const rolePriority: Record<string, number> = {
       SUPER_ADMIN: 4,
@@ -63,8 +84,22 @@ export async function POST(request: NextRequest) {
       'SALES_REP'
     );
     const allowedBranchIds = activeAccesses.map((a) => a.branchId);
+    const ttlSeconds = 60 * 60 * 24 * 7;
+    const jti = crypto.randomUUID();
 
-    const token = signSessionToken(user.id, user.email, 60 * 60 * 24 * 7, {
+    // Persist session record for instant Revoke All support
+    await prisma.userSession.create({
+      data: {
+        jti,
+        userId: user.id,
+        ipAddress: ipAddress === 'unknown' ? null : ipAddress,
+        userAgent: request.headers.get('user-agent')?.slice(0, 250) ?? null,
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+      },
+    });
+
+    const token = signSessionToken(user.id, user.email, ttlSeconds, {
+      jti,
       role: highestRole,
       allowedBranchIds,
     });

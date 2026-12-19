@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useErp } from '@/components/providers/ErpProvider';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { formatSAR } from '@/lib/utils';
 
@@ -20,8 +21,13 @@ interface CheckItem {
 }
 
 export default function ChecksPage() {
-  const { buildUrl } = useErp();
+  const { buildUrl, activeBranchId } = useErp();
   const [checks, setChecks] = useState<CheckItem[]>([]);
+  const [direction, setDirection] = useState<'RECEIVABLE' | 'PAYABLE'>('RECEIVABLE');
+  const [checkNumber, setCheckNumber] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [amount, setAmount] = useState('');
 
   const load = useCallback(async () => {
     const res = await fetch(buildUrl('/api/checks'));
@@ -33,6 +39,30 @@ export default function ChecksPage() {
     return () => clearTimeout(id);
   }, [load]);
 
+  const addCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch(buildUrl('/api/checks'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        branchId: activeBranchId === 'ALL' ? undefined : activeBranchId,
+        direction,
+        checkNumber,
+        bankName,
+        dueDate,
+        amount: Number(amount),
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) return toast.error(d.error || 'تعذر تسجيل الشيك');
+    toast.success('تم تسجيل الشيك المؤجل');
+    setCheckNumber('');
+    setBankName('');
+    setDueDate('');
+    setAmount('');
+    load();
+  };
+
   const act = async (id: number, action: 'CLEAR' | 'BOUNCE') => {
     const res = await fetch(`/api/checks/${id}/action`, {
       method: 'POST',
@@ -41,8 +71,7 @@ export default function ChecksPage() {
     });
     if (!res.ok) {
       const d = await res.json();
-      toast.error(d.error || 'تعذر تنفيذ العملية');
-      return;
+      return toast.error(d.error || 'تعذر تنفيذ العملية');
     }
     toast.success(action === 'CLEAR' ? 'تم تحصيل/صرف الشيك' : 'تم تسجيل ارتداد الشيك');
     load();
@@ -53,10 +82,28 @@ export default function ChecksPage() {
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Banknote className="h-6 w-6 text-emerald-600" />
-          الشيكات المؤجلة (`1110` / `2107`)
+          الشيكات المؤجلة (1110 / 2107)
         </h1>
         <p className="text-sm text-slate-500">شيكات تحت التحصيل وشيكات مؤجلة تحت الدفع</p>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">تسجيل شيك مؤجل</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={addCheck} className="grid grid-cols-1 md:grid-cols-6 gap-3">
+            <select className="rounded-md border px-3 text-sm bg-white" value={direction} onChange={(e) => setDirection(e.target.value as 'RECEIVABLE' | 'PAYABLE')}>
+              <option value="RECEIVABLE">وارد (عميل)</option>
+              <option value="PAYABLE">صادر (مورد)</option>
+            </select>
+            <Input placeholder="رقم الشيك" value={checkNumber} onChange={(e) => setCheckNumber(e.target.value)} required />
+            <Input placeholder="اسم البنك" value={bankName} onChange={(e) => setBankName(e.target.value)} required />
+            <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
+            <Input type="number" step="0.01" placeholder="المبلغ" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            <Button type="submit">حفظ الشيك</Button>
+          </form>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader><CardTitle className="text-base">الشيكات</CardTitle></CardHeader>
         <CardContent className="overflow-x-auto">
