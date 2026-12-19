@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createApprovalSchema = z.object({
   branchId: z.coerce.number().int().positive().optional(),
@@ -36,15 +36,25 @@ export async function POST(request: NextRequest) {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
     });
+    const branchId = scope.activeBranchId as number;
     const created = await prisma.approvalRequest.create({
       data: {
-        branchId: scope.activeBranchId as number,
+        branchId,
         actionType: body.actionType,
         entityType: body.entityType,
         entityId: body.entityId,
         payloadJson: body.payloadJson,
         requestedBy: scope.userId,
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'CREATE_APPROVAL_REQUEST',
+      entity: 'ApprovalRequest',
+      entityId: created.id,
+      after: { actionType: created.actionType, entityType: created.entityType, entityId: created.entityId },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {

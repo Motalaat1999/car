@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { assertBranchAccess, handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { adjustCashAccountBalance, postJournalEntry } from '@/lib/accounting/AccountingService';
 import { Acc, type AccountCode } from '@/lib/accounting/constants';
 import { toDec } from '@/lib/money';
+
+const payCommissionSchema = z.object({
+  commissionId: z.coerce.number().int().positive(),
+  cashAccountId: z.coerce.number().int().positive().optional().nullable(),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER']).optional().default('CASH'),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,8 +39,8 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
-    const body = await request.json();
-    const id = parseInt(body.commissionId, 10);
+    const body = payCommissionSchema.parse(await request.json());
+    const id = body.commissionId;
 
     const commission = await prisma.salesCommission.findUnique({
       where: { id },
@@ -49,7 +56,7 @@ export async function POST(request: NextRequest) {
       if (body.cashAccountId) {
         const res = await adjustCashAccountBalance(
           tx,
-          parseInt(body.cashAccountId, 10),
+          body.cashAccountId,
           commission.branchId,
           amount.negated()
         );

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { reverseJournalEntry } from '@/lib/accounting/AccountingService';
+
+const reverseSchema = z.object({
+  reason: z.string().trim().min(2).max(400).optional().default('تصحيح بقيد عكسي'),
+});
 
 export async function POST(
   request: NextRequest,
@@ -13,12 +18,13 @@ export async function POST(
 
     const { id } = await context.params;
     const journalEntryId = parseInt(id, 10);
-    const body = await request.json().catch(() => ({}));
+    const raw = await request.json().catch(() => ({}));
+    const body = reverseSchema.parse(raw);
 
     const reversal = await prisma.$transaction(async (tx) => {
       const rev = await reverseJournalEntry(tx, {
         journalEntryId,
-        reason: body.reason || 'تصحيح بقيد عكسي',
+        reason: body.reason,
         createdById: scope.userId,
         allowedBranchIds: scope.allowedBranchIds,
       });

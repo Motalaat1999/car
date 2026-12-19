@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createMediaSchema = z.object({
   fileKey: z.string().min(1).max(300),
@@ -50,7 +50,7 @@ export async function POST(
       if (body.isPrimary) {
         await tx.vehicleMedia.updateMany({ where: { vehicleId }, data: { isPrimary: false } });
       }
-      return tx.vehicleMedia.create({
+      const media = await tx.vehicleMedia.create({
         data: {
           vehicleId,
           fileKey: body.fileKey,
@@ -60,6 +60,15 @@ export async function POST(
           sortOrder: body.sortOrder,
         },
       });
+      await logAudit(tx, {
+        userId: scope.userId,
+        action: 'ADD_VEHICLE_MEDIA',
+        entity: 'VehicleMedia',
+        entityId: media.id,
+        after: { vehicleId, mediaType: media.mediaType },
+        ipAddress: scope.ipAddress,
+      });
+      return media;
     });
 
     return NextResponse.json(created, { status: 201 });

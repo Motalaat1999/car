@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, requireRole, resolveBranchScope, sanitizeVehicleForRole } from '@/lib/auth';
 import { BranchTransferService } from '@/lib/transfers/BranchTransferService';
+
+const createTransferSchema = z.object({
+  vehicleId: z.coerce.number().int().positive(),
+  fromBranchId: z.coerce.number().int().positive().optional(),
+  toBranchId: z.coerce.number().int().positive(),
+  notes: z.string().max(400).optional().nullable(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -60,7 +68,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createTransferSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.fromBranchId,
@@ -69,10 +77,10 @@ export async function POST(request: NextRequest) {
 
     const fromBranchId = scope.activeBranchId as number;
     const transfer = await BranchTransferService.dispatchTransfer({
-      vehicleId: parseInt(body.vehicleId, 10),
+      vehicleId: body.vehicleId,
       fromBranchId,
-      toBranchId: parseInt(body.toBranchId, 10),
-      notes: body.notes,
+      toBranchId: body.toBranchId,
+      notes: body.notes ?? undefined,
       userId: scope.userId,
       ipAddress: scope.ipAddress,
     });

@@ -12,6 +12,61 @@ datasource db {
 // 1. MULTI-BRANCH, RBAC & AUDIT MODELS
 // ==========================================
 
+enum Role {
+  SUPER_ADMIN
+  BRANCH_MANAGER
+  ACCOUNTANT
+  SALES_REP
+}
+
+enum VehicleCondition {
+  NEW
+  USED
+}
+
+enum OwnershipType {
+  OWNED
+  CONSIGNMENT
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  RESERVED
+  IN_TRANSIT
+  MAINTENANCE
+  SOLD
+}
+
+enum TransferStatus {
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+enum InvoiceType {
+  SALE_CASH
+  SALE_CREDIT
+  SALE_FINANCE
+  CREDIT_NOTE
+  DEBIT_NOTE
+  PURCHASE
+}
+
+enum VatScheme {
+  STANDARD
+  PROFIT_MARGIN
+  ZERO
+  EXEMPT
+}
+
+enum ZatcaStatus {
+  PENDING
+  QUEUED
+  REPORTED
+  CLEARED
+  REJECTED
+}
+
 model Branch {
   id        Int      @id @default(autoincrement())
   code      String   @unique
@@ -68,6 +123,8 @@ model Branch {
   costCenters          CostCenter[]
   reconditioningSteps  VehicleReconditioningStep[]
   keyCustodyLogs       KeyCustodyLog[]
+  bankStatementLines   BankStatementLine[]
+  notifications        Notification[]
 }
 
 model User {
@@ -109,7 +166,7 @@ model UserBranchAccess {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   branchId  Int
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  role      String   // SUPER_ADMIN | BRANCH_MANAGER | ACCOUNTANT | SALES_REP
+  role      Role     // SUPER_ADMIN | BRANCH_MANAGER | ACCOUNTANT | SALES_REP
   createdAt DateTime @default(now())
 
   @@unique([userId, branchId])
@@ -175,6 +232,7 @@ model BranchCashAccount {
   invoices        Invoice[]
   invoicePayments InvoicePayment[]
   vehicleExpenses VehicleExpense[]
+  bankStatements  BankStatementLine[]
 
   @@unique([branchId, code])
   @@index([branchId])
@@ -212,8 +270,8 @@ model Vehicle {
   model                 String
   year                  Int
   color                 String   @default("أبيض")
-  condition             String   @default("NEW") // NEW | USED
-  ownershipType         String   @default("OWNED") // OWNED | CONSIGNMENT
+  condition             VehicleCondition @default(NEW)
+  ownershipType         OwnershipType    @default(OWNED)
   consignorId           Int?
   consignor             Customer? @relation("ConsignorVehicles", fields: [consignorId], references: [id])
   consignmentFeeType    String?  // PERCENTAGE | FIXED
@@ -222,7 +280,7 @@ model Vehicle {
   originalPurchasePrice Decimal  @default(0)
   capitalizedExpenses   Decimal  @default(0)
   suggestedSalePrice    Decimal?
-  status                String   @default("AVAILABLE") // AVAILABLE | RESERVED | IN_TRANSIT | MAINTENANCE | SOLD
+  status                VehicleStatus @default(AVAILABLE)
   purchaseDate          DateTime @default(now())
   supplierId            Int?
   supplier              Supplier? @relation(fields: [supplierId], references: [id])
@@ -246,6 +304,7 @@ model Vehicle {
   keyCustodyLogs      KeyCustodyLog[]
 
   @@index([branchId])
+  @@index([branchId, createdAt])
   @@index([brandId])
   @@index([status])
 }
@@ -281,7 +340,7 @@ model BranchTransfer {
   fromBranch        Branch    @relation("TransferFromBranch", fields: [fromBranchId], references: [id])
   toBranchId        Int
   toBranch          Branch    @relation("TransferToBranch", fields: [toBranchId], references: [id])
-  status            String    @default("IN_TRANSIT") // IN_TRANSIT | RECEIVED | CANCELLED
+  status            TransferStatus @default(IN_TRANSIT)
   transportCost     Decimal   @default(0)
   notes             String?
   dispatchedBy      Int
@@ -445,7 +504,7 @@ model Invoice {
   branchId          Int
   branch            Branch             @relation(fields: [branchId], references: [id])
   invoiceNumber     String             @unique
-  invoiceType       String             // SALE_CASH | SALE_CREDIT | SALE_FINANCE | CREDIT_NOTE | DEBIT_NOTE | PURCHASE
+  invoiceType       InvoiceType        // SALE_CASH | SALE_CREDIT | SALE_FINANCE | CREDIT_NOTE | DEBIT_NOTE | PURCHASE
   zatcaSubType      String             @default("B2C_SIMPLIFIED") // B2B_STANDARD | B2C_SIMPLIFIED
   paymentMethod     String             @default("CASH") // CASH | BANK_TRANSFER | CREDIT | FINANCING
   vehicleId         Int?
@@ -463,13 +522,13 @@ model Invoice {
   vatRate           Decimal            @default(0.15)
   vatAmount         Decimal            @default(0)
   totalAmount       Decimal
-  vatScheme         String             @default("STANDARD") // STANDARD | PROFIT_MARGIN | ZERO | EXEMPT
+  vatScheme         VatScheme          @default(STANDARD) // STANDARD | PROFIT_MARGIN | ZERO | EXEMPT
   marginBase        Decimal?
   costSnapshot      Decimal?
   netProfit         Decimal?
   paidAmount        Decimal            @default(0)
   status            String             @default("POSTED") // POSTED | PARTIALLY_PAID | PAID | CREDITED
-  zatcaStatus       String             @default("PENDING") // PENDING | QUEUED | REPORTED | CLEARED | REJECTED
+  zatcaStatus       ZatcaStatus        @default(PENDING) // PENDING | QUEUED | REPORTED | CLEARED | REJECTED
   zatcaUUID         String?            @unique
   zatcaICV          Int?
   zatcaPIH          String?
@@ -496,6 +555,7 @@ model Invoice {
   addOns      InvoiceAddOn[]
 
   @@index([branchId])
+  @@index([branchId, createdAt])
   @@index([issueDate])
   @@index([zatcaStatus])
 }
@@ -1255,4 +1315,46 @@ model WebhookSubscription {
   eventsJson      String   // ["vehicle.published", "vehicle.sold", "invoice.cleared"]
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
+}
+
+// ==========================================
+// 6. BANK RECONCILIATION & NOTIFICATIONS
+// ==========================================
+
+model BankStatementLine {
+  id                   Int               @id @default(autoincrement())
+  branchId             Int
+  branch               Branch            @relation(fields: [branchId], references: [id])
+  cashAccountId        Int
+  cashAccount          BranchCashAccount @relation(fields: [cashAccountId], references: [id])
+  statementDate        DateTime
+  reference            String?
+  description          String
+  debit                Decimal           @default(0) @db.Decimal(14, 2)
+  credit               Decimal           @default(0) @db.Decimal(14, 2)
+  status               String            @default("UNMATCHED") // UNMATCHED | MATCHED | IGNORED
+  matchedJournalLineId Int?
+  matchedAt            DateTime?
+  createdById          Int?
+  createdAt            DateTime          @default(now())
+
+  @@index([branchId, cashAccountId, status])
+  @@index([statementDate])
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  branchId  Int?
+  branch    Branch?   @relation(fields: [branchId], references: [id])
+  userId    Int?
+  type      String    // APPROVAL_PENDING | CHECK_DUE | DOC_EXPIRING | STAGNANT_VEHICLE
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  dedupeKey String    @unique
+  createdAt DateTime  @default(now())
+
+  @@index([branchId, isRead, createdAt])
 }

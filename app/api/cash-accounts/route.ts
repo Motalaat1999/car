@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { Acc } from '@/lib/accounting/constants';
 import { toPrismaDecimal } from '@/lib/money';
+
+const createCashAccountSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  code: z.string().trim().min(2).max(40),
+  nameAr: z.string().trim().min(2).max(160),
+  type: z.enum(['CASH_SAFE', 'BANK_ACCOUNT', 'PETTY_CASH']).optional().default('CASH_SAFE'),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +31,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createCashAccountSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -31,7 +39,7 @@ export async function POST(request: NextRequest) {
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
     const branchId = scope.activeBranchId as number;
-    const type = body.type || 'CASH_SAFE';
+    const type = body.type;
     const glCode = type === 'BANK_ACCOUNT' ? Acc.Bank : Acc.Cash;
     const glAcc = await prisma.account.findUnique({ where: { code: glCode } });
     if (!glAcc) throw new Error('حساب الدليل المحاسبي غير موجود.');
@@ -40,8 +48,8 @@ export async function POST(request: NextRequest) {
       data: {
         branchId,
         accountId: glAcc.id,
-        code: String(body.code).trim().toUpperCase(),
-        nameAr: String(body.nameAr).trim(),
+        code: body.code.toUpperCase(),
+        nameAr: body.nameAr,
         type,
         balance: toPrismaDecimal(0),
       },

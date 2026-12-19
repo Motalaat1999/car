@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import {
   getAuthContext,
@@ -9,6 +10,17 @@ import {
 } from '@/lib/auth';
 import { Acc } from '@/lib/accounting/constants';
 import { toPrismaDecimal } from '@/lib/money';
+
+const createBranchSchema = z.object({
+  code: z.string().trim().min(2).max(30),
+  nameAr: z.string().trim().min(2).max(160),
+  nameEn: z.string().trim().max(160).optional().nullable(),
+  city: z.string().trim().min(2).max(100),
+  address: z.string().trim().max(255).optional().nullable(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  crNumber: z.string().trim().max(30).optional().nullable(),
+  isMain: z.boolean().optional().default(false),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -45,27 +57,20 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN']);
 
-    const body = await request.json();
+    const body = createBranchSchema.parse(await request.json());
     const { code, nameAr, nameEn, city, address, phone, crNumber, isMain } = body;
-
-    if (!code || !nameAr || !city) {
-      return NextResponse.json(
-        { error: 'كود الفرع والاسم العربي والمدينة حقول إلزامية.' },
-        { status: 400 }
-      );
-    }
 
     const created = await prisma.$transaction(async (tx) => {
       const branch = await tx.branch.create({
         data: {
-          code: String(code).trim().toUpperCase(),
-          nameAr: String(nameAr).trim(),
-          nameEn: String(nameEn || nameAr).trim(),
-          city: String(city).trim(),
+          code: code.toUpperCase(),
+          nameAr,
+          nameEn: nameEn || nameAr,
+          city,
           address: address || null,
           phone: phone || null,
           crNumber: crNumber || null,
-          isMain: Boolean(isMain),
+          isMain,
           isActive: true,
         },
       });

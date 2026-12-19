@@ -1,5 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+
+const previewSchema = z.object({
+  vehicleId: z.coerce.number().int().positive(),
+  customerId: z.coerce.number().int().positive().optional().nullable(),
+  customerTaxId: z.string().trim().optional().nullable(),
+  salePrice: z.union([z.number(), z.string()]).optional().default(0),
+  vatScheme: z.enum(['STANDARD', 'PROFIT_MARGIN', 'ZERO', 'EXEMPT']).optional().default('STANDARD'),
+  vatRate: z.union([z.number(), z.string()]).optional().default('0.15'),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT', 'FINANCING']).optional().default('CASH'),
+  tradeInAppraisalId: z.coerce.number().int().positive().optional().nullable(),
+  addOns: z
+    .array(
+      z.object({
+        productId: z.coerce.number().int().positive(),
+        price: z.coerce.number().min(0).optional(),
+      })
+    )
+    .optional(),
+});
 import { assertBranchAccess, handleApiError, resolveBranchScope } from '@/lib/auth';
 import {
   computeSaleAccounting,
@@ -12,10 +32,10 @@ import { type JournalLineInput } from '@/lib/accounting/AccountingService';
 export async function POST(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
-    const body = await request.json();
+    const body = previewSchema.parse(await request.json());
 
     const vehicle = await prisma.vehicle.findUnique({
-      where: { id: parseInt(body.vehicleId, 10) },
+      where: { id: body.vehicleId },
     });
     if (!vehicle) {
       return NextResponse.json({ error: 'السيارة غير موجودة.' }, { status: 404 });
@@ -24,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     const customer = body.customerId
       ? await prisma.customer.findUnique({
-          where: { id: parseInt(body.customerId, 10) },
+          where: { id: body.customerId },
           select: { id: true, taxId: true, customerType: true },
         })
       : body.customerTaxId

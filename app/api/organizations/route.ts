@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createOrgSchema = z.object({
   code: z.string().trim().min(2).max(30),
@@ -27,6 +27,14 @@ export async function POST(request: NextRequest) {
     const body = createOrgSchema.parse(await request.json());
     const org = await prisma.organization.create({
       data: { code: body.code.toUpperCase(), nameAr: body.nameAr, nameEn: body.nameEn },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'CREATE_ORGANIZATION',
+      entity: 'Organization',
+      entityId: org.id,
+      after: { code: org.code, nameAr: org.nameAr },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(org, { status: 201 });
   } catch (error) {

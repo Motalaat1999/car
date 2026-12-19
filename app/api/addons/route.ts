@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
 import { Prisma } from '@prisma/client';
 
@@ -39,6 +39,14 @@ export async function POST(request: NextRequest) {
         vatRate: new Prisma.Decimal(body.vatRate.toFixed(4)),
         accountCode: body.accountCode,
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'CREATE_ADDON_PRODUCT',
+      entity: 'AddOnProduct',
+      entityId: created.id,
+      after: { code: created.code, nameAr: created.nameAr },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {

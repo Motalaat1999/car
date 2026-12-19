@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createCostCenterSchema = z.object({
   branchId: z.coerce.number().int().positive().optional(),
@@ -34,6 +34,15 @@ export async function POST(request: NextRequest) {
 
     const item = await prisma.costCenter.create({
       data: { branchId, code: body.code.toUpperCase(), nameAr: body.nameAr },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'CREATE_COST_CENTER',
+      entity: 'CostCenter',
+      entityId: item.id,
+      after: { code: item.code, nameAr: item.nameAr },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(item, { status: 201 });
   } catch (error) {

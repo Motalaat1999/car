@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
 import { BranchTransferService } from '@/lib/transfers/BranchTransferService';
+
+const cancelTransferSchema = z.object({
+  reason: z.string().trim().max(400).optional().default('إلغاء بطلب المستخدم'),
+});
 
 export async function POST(
   request: NextRequest,
@@ -12,12 +17,12 @@ export async function POST(
 
     const { id } = await context.params;
     const transferId = parseInt(id, 10);
-    const body = await request.json().catch(() => ({}));
+    const body = cancelTransferSchema.parse(await request.json().catch(() => ({})));
 
     const cancelled = await BranchTransferService.cancelTransfer({
       transferId,
       allowedBranchIds: scope.allowedBranchIds,
-      reason: body.reason || 'إلغاء بطلب المستخدم',
+      reason: body.reason,
       userId: scope.userId,
       ipAddress: scope.ipAddress,
     });

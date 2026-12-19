@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
 import { postVehicleExpense } from '@/lib/accounting/AccountingService';
 
@@ -64,7 +64,7 @@ export async function POST(
         vehicleExpenseId = expRes.expense.id;
       }
 
-      return tx.vehicleReconditioningStep.create({
+      const created = await tx.vehicleReconditioningStep.create({
         data: {
           branchId: vehicle.branchId,
           vehicleId: vehicle.id,
@@ -77,6 +77,16 @@ export async function POST(
           notes: body.notes ?? null,
         },
       });
+      await logAudit(tx, {
+        userId: scope.userId,
+        branchId: vehicle.branchId,
+        action: 'CREATE_PDI_STEP',
+        entity: 'VehicleReconditioningStep',
+        entityId: created.id,
+        after: { vehicleId: vehicle.id, stage: body.stage, status: body.status },
+        ipAddress: scope.ipAddress,
+      });
+      return created;
     });
 
     return NextResponse.json(step, { status: 201 });
@@ -128,7 +138,7 @@ export async function PATCH(
         vehicleExpenseId = expRes.expense.id;
       }
 
-      return tx.vehicleReconditioningStep.update({
+      const step = await tx.vehicleReconditioningStep.update({
         where: { id: existing.id },
         data: {
           status: body.status,
@@ -139,6 +149,16 @@ export async function PATCH(
           notes: body.notes !== undefined ? body.notes : existing.notes,
         },
       });
+      await logAudit(tx, {
+        userId: scope.userId,
+        branchId: existing.branchId,
+        action: 'UPDATE_PDI_STEP',
+        entity: 'VehicleReconditioningStep',
+        entityId: step.id,
+        after: { vehicleId, status: body.status, cost: effectiveCost },
+        ipAddress: scope.ipAddress,
+      });
+      return step;
     });
 
     return NextResponse.json(updated);

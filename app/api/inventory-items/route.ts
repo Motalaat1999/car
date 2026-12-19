@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
 
 const createItemSchema = z.object({
@@ -53,6 +53,15 @@ export async function POST(request: NextRequest) {
         avgCost: toPrismaDecimal(body.avgCost),
         salePrice: toPrismaDecimal(body.salePrice),
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'UPSERT_INVENTORY_ITEM',
+      entity: 'InventoryItem',
+      entityId: item.id,
+      after: { sku: item.sku, quantity: item.quantity.toString() },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(item, { status: 201 });
   } catch (error) {

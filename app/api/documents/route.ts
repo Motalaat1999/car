@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createDocSchema = z.object({
   branchId: z.coerce.number().int().positive().optional(),
@@ -40,9 +40,10 @@ export async function POST(request: NextRequest) {
       explicitBranchId: body.branchId,
     });
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT', 'SALES_REP']);
+    const branchId = scope.activeBranchId as number;
     const created = await prisma.documentArchive.create({
       data: {
-        branchId: scope.activeBranchId as number,
+        branchId,
         entityType: body.entityType,
         entityId: body.entityId,
         docType: body.docType,
@@ -51,6 +52,15 @@ export async function POST(request: NextRequest) {
         expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
         uploadedBy: scope.userId,
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'ARCHIVE_DOCUMENT',
+      entity: 'DocumentArchive',
+      entityId: created.id,
+      after: { entityType: created.entityType, entityId: created.entityId, docType: created.docType },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {

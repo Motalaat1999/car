@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { ZatcaStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import {
   assertBranchAccess,
   handleApiError,
+  logAudit,
   requireRole,
   resolveBranchScope,
 } from '@/lib/auth';
 import { signBranchInvoice, submitBranchInvoiceToZatca } from '@/lib/zatca/ZatcaBranchService';
 import { roundMoney } from '@/lib/money';
+
+const zatcaSubmitSchema = z.object({
+  invoiceId: z.coerce.number().int().positive(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,7 +27,7 @@ export async function GET(request: NextRequest) {
       where: {
         branchId: { in: scope.branchFilterIds },
         invoiceType: { in: ['SALE_CASH', 'SALE_CREDIT', 'SALE_FINANCE', 'CREDIT_NOTE', 'DEBIT_NOTE'] },
-        ...(status && status !== 'ALL' ? { zatcaStatus: status } : {}),
+        ...(status && status !== 'ALL' ? { zatcaStatus: status as ZatcaStatus } : {}),
         ...(subType && subType !== 'ALL' ? { zatcaSubType: subType } : {}),
         ...(search
           ? {
@@ -84,11 +91,8 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
-    const body = await request.json();
-    const invoiceId = parseInt(body.invoiceId, 10);
-    if (Number.isNaN(invoiceId)) {
-      return NextResponse.json({ error: 'معرف الفاتورة مطلوب.' }, { status: 400 });
-    }
+    const body = zatcaSubmitSchema.parse(await request.json());
+    const invoiceId = body.invoiceId;
 
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) {
@@ -98,6 +102,15 @@ export async function POST(request: NextRequest) {
 
     await signBranchInvoice(invoiceId);
     const res = await submitBranchInvoiceToZatca(invoiceId);
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId: invoice.branchId,
+      action: 'SUBMIT_ZATCA_INVOICE',
+      entity: 'Invoice',
+      entityId: invoiceId,
+      after: { status: res.status, success: res.success },
+      ipAddress: scope.ipAddress,
+    });
     return NextResponse.json(res, { status: res.success ? 200 : 400 });
   } catch (error) {
     return handleApiError(error);

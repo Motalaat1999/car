@@ -1,7 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { postJournalEntry } from '@/lib/accounting/AccountingService';
+import type { AccountCode } from '@/lib/accounting/constants';
+
+const manualJournalSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  entryDate: z.string().optional(),
+  reference: z.string().trim().max(120).optional().default('قيد يدوي'),
+  description: z.string().trim().max(400).optional().default('قيد يومية يدوي'),
+  lines: z
+    .array(
+      z.object({
+        accountCode: z.string().trim().min(2).max(20),
+        debit: z.union([z.number(), z.string()]).optional().default(0),
+        credit: z.union([z.number(), z.string()]).optional().default(0),
+        description: z.string().max(300).optional(),
+        vehicleId: z.coerce.number().int().positive().optional().nullable(),
+        customerId: z.coerce.number().int().positive().optional().nullable(),
+        supplierId: z.coerce.number().int().positive().optional().nullable(),
+      })
+    )
+    .min(2),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -40,7 +62,7 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = manualJournalSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -54,9 +76,9 @@ export async function POST(request: NextRequest) {
         branchId,
         entryDate: body.entryDate ? new Date(body.entryDate) : new Date(),
         sourceType: 'MANUAL',
-        reference: body.reference || 'قيد يدوي',
-        description: body.description || 'قيد يومية يدوي',
-        lines: body.lines || [],
+        reference: body.reference,
+        description: body.description,
+        lines: body.lines.map((l) => ({ ...l, accountCode: l.accountCode as AccountCode })),
         createdById: scope.userId,
       });
 

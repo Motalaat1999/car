@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createRoleSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -29,6 +29,14 @@ export async function POST(request: NextRequest) {
       where: { name: body.name },
       update: { permissionsJson: JSON.stringify(body.permissions) },
       create: { name: body.name, permissionsJson: JSON.stringify(body.permissions) },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'UPSERT_CUSTOM_ROLE',
+      entity: 'CustomRole',
+      entityId: created.id,
+      after: { name: created.name },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {

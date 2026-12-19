@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getAuthContext, handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { getAuthContext, handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+
+const createAccountSchema = z.object({
+  code: z.string().trim().min(2).max(20),
+  nameAr: z.string().trim().min(2).max(160),
+  nameEn: z.string().trim().max(160).optional(),
+  type: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']),
+  normalSide: z.enum(['DEBIT', 'CREDIT']).optional(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,14 +27,7 @@ export async function POST(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'ACCOUNTANT']);
-    const body = await request.json();
-
-    if (!body.code || !body.nameAr || !body.type) {
-      return NextResponse.json(
-        { error: 'كود الحساب واسمه العربي ونوعه حقول مطلوبة.' },
-        { status: 400 }
-      );
-    }
+    const body = createAccountSchema.parse(await request.json());
 
     const normalSide =
       body.normalSide ||
@@ -33,13 +35,22 @@ export async function POST(request: NextRequest) {
 
     const account = await prisma.account.create({
       data: {
-        code: String(body.code).trim(),
-        nameAr: String(body.nameAr).trim(),
-        nameEn: String(body.nameEn || body.nameAr).trim(),
+        code: body.code,
+        nameAr: body.nameAr,
+        nameEn: body.nameEn || body.nameAr,
         type: body.type,
         normalSide,
         isSystem: false,
       },
+    });
+
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'CREATE_ACCOUNT',
+      entity: 'Account',
+      entityId: account.id,
+      after: { code: account.code, nameAr: account.nameAr, type: account.type },
+      ipAddress: scope.ipAddress,
     });
 
     return NextResponse.json(account, { status: 201 });

@@ -1,6 +1,13 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+
+const loginSchema = z.object({
+  email: z.string().trim().email('يرجى إدخال بريد إلكتروني صحيح.'),
+  password: z.string().min(1, 'كلمة المرور مطلوبة.'),
+  totpToken: z.string().trim().optional(),
+});
 import { decryptSecret, verifyPassword, signSessionToken } from '@/lib/crypto';
 import { SESSION_COOKIE_NAME, extractClientIp, logAudit, handleApiError } from '@/lib/auth';
 import { checkRateLimit, recordFailedAttempt, resetRateLimit } from '@/lib/rate-limit';
@@ -8,16 +15,16 @@ import { verifyTotpCode } from '@/lib/security/totp';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const email = String(body.email || '').trim().toLowerCase();
-    const password = String(body.password || '');
-
-    if (!email || !password) {
+    const raw = await request.json();
+    const parsed = loginSchema.safeParse(raw);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'البريد الإلكتروني وكلمة المرور مطلوبان.' },
+        { error: parsed.error.issues[0]?.message || 'البريد الإلكتروني وكلمة المرور مطلوبان.' },
         { status: 400 }
       );
     }
+    const email = parsed.data.email.toLowerCase();
+    const password = parsed.data.password;
 
     const ipAddress = extractClientIp(request) ?? 'unknown';
     const rateLimitKey = `login:${ipAddress}:${email}`;
@@ -55,7 +62,7 @@ export async function POST(request: NextRequest) {
 
     // Enforce 2FA / TOTP if enabled on this user account
     if (user.totpEnabled && user.totpSecretEncrypted) {
-      const totpToken = String(body.totpToken || '').trim();
+      const totpToken = parsed.data.totpToken ?? '';
       if (!totpToken) {
         return NextResponse.json(
           { error: 'يرجى إدخال رمز المصادقة الثنائية (2FA).', requires2FA: true },

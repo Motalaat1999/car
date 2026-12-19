@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { runMonthlyDepreciation } from '@/lib/accounting/ErpAccountingService';
 
+const depreciateSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  periodLabel: z.string().trim().max(40).optional(),
+});
+
 export async function POST(request: NextRequest) {
   try {
-    const raw = await request.json().catch(() => ({}));
+    const raw = depreciateSchema.parse(await request.json().catch(() => ({})));
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: raw.branchId,
@@ -16,7 +22,7 @@ export async function POST(request: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const res = await runMonthlyDepreciation(tx, {
         branchId,
-        periodLabel: raw.periodLabel ? String(raw.periodLabel) : undefined,
+        periodLabel: raw.periodLabel,
         createdById: scope.userId,
       });
       if (res.journal) {

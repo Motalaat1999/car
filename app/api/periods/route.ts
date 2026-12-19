@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+
+const periodSchema = z.object({
+  year: z.coerce.number().int().min(2020).max(2100),
+  month: z.coerce.number().int().min(1).max(12),
+  isClosed: z.boolean(),
+  branchId: z.coerce.number().int().positive().optional().nullable().or(z.literal('')),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,13 +36,13 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'ACCOUNTANT']);
 
-    const body = await request.json();
-    const year = parseInt(body.year, 10);
-    const month = parseInt(body.month, 10);
-    const isClosed = Boolean(body.isClosed);
+    const body = periodSchema.parse(await request.json());
+    const year = body.year;
+    const month = body.month;
+    const isClosed = body.isClosed;
     const branchId: number | null =
       body.branchId !== undefined && body.branchId !== null && body.branchId !== ''
-        ? parseInt(String(body.branchId), 10)
+        ? Number(body.branchId)
         : null;
 
     if (branchId === null && !scope.isSuperAdmin) {

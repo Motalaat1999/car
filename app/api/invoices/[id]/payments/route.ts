@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { assertBranchAccess, handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { postInvoicePayment } from '@/lib/accounting/AccountingService';
+
+const recordPaymentSchema = z.object({
+  amount: z.coerce.number().positive(),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'POS']).optional().default('CASH'),
+  cashAccountId: z.coerce.number().int().positive().optional().nullable(),
+  notes: z.string().max(400).optional().nullable(),
+});
 
 export async function POST(
   request: NextRequest,
@@ -13,7 +21,7 @@ export async function POST(
 
     const { id } = await context.params;
     const invoiceId = parseInt(id, 10);
-    const body = await request.json();
+    const body = recordPaymentSchema.parse(await request.json());
 
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) {
@@ -26,9 +34,9 @@ export async function POST(
         branchId: invoice.branchId,
         invoiceId,
         amount: body.amount,
-        paymentMethod: body.paymentMethod || 'CASH',
-        cashAccountId: body.cashAccountId ? parseInt(body.cashAccountId, 10) : null,
-        notes: body.notes,
+        paymentMethod: body.paymentMethod,
+        cashAccountId: body.cashAccountId ?? null,
+        notes: body.notes ?? undefined,
         createdById: scope.userId,
       });
 

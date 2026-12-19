@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, HttpError, resolveBranchScope } from '@/lib/auth';
 import { roundMoney, sumDec } from '@/lib/money';
 
 export async function GET(
@@ -31,6 +31,10 @@ export async function GET(
       },
     });
     if (!profile) return NextResponse.json({ error: 'ملف المندوب غير موجود.' }, { status: 404 });
+
+    if (scope.effectiveRole === 'SALES_REP' && profile.userId !== scope.userId) {
+      throw new HttpError(403, 'غير مصرح: لا يمكنك الاطلاع على أداء وعمولات مندوب آخر.');
+    }
 
     const [invoices, commissions, leadsCount] = await Promise.all([
       prisma.invoice.findMany({

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
 
 const createShipmentSchema = z.object({
@@ -50,6 +50,15 @@ export async function POST(request: NextRequest) {
         allocationBasis: body.allocationBasis,
         vehicleIdsJson: JSON.stringify(body.vehicleIds),
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'CREATE_LANDED_COST_SHIPMENT',
+      entity: 'LandedCostShipment',
+      entityId: shipment.id,
+      after: { shipmentNumber: shipment.shipmentNumber },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(shipment, { status: 201 });
   } catch (error) {

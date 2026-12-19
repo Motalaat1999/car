@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { roundMoney, sumDec, toDec, toPrismaDecimal } from '@/lib/money';
 import Decimal from 'decimal.js';
 
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      return tx.payrollRun.create({
+      const created = await tx.payrollRun.create({
         data: {
           branchId,
           year: body.year,
@@ -100,6 +100,18 @@ export async function POST(request: NextRequest) {
         },
         include: { payslips: true },
       });
+
+      await logAudit(tx, {
+        userId: scope.userId,
+        branchId,
+        action: 'CREATE_PAYROLL_RUN',
+        entity: 'PayrollRun',
+        entityId: created.id,
+        after: { year: body.year, month: body.month, totalNet: totalNet.toFixed(2) },
+        ipAddress: scope.ipAddress,
+      });
+
+      return created;
     });
 
     return NextResponse.json(run, { status: 201 });

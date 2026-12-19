@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getAuthContext, handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { getAuthContext, handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
+
+const createSupplierSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  taxId: z.string().trim().max(20).optional().nullable(),
+  crNumber: z.string().trim().max(30).optional().nullable(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  address: z.string().trim().max(255).optional().nullable(),
+  city: z.string().trim().max(100).optional().nullable(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,19 +28,24 @@ export async function POST(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
-    const data = await request.json();
-    if (!data.name) {
-      return NextResponse.json({ error: 'اسم المورد مطلوب.' }, { status: 400 });
-    }
+    const data = createSupplierSchema.parse(await request.json());
     const supplier = await prisma.supplier.create({
       data: {
-        name: String(data.name).trim(),
+        name: data.name,
         taxId: data.taxId || null,
         crNumber: data.crNumber || null,
         phone: data.phone || null,
         address: data.address || null,
         city: data.city || null,
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'CREATE_SUPPLIER',
+      entity: 'Supplier',
+      entityId: supplier.id,
+      after: { name: supplier.name },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(supplier, { status: 201 });
   } catch (error) {

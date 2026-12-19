@@ -1,7 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { assertBranchAccess, handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
+
+const createBankApprovalSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  approvalNumber: z.string().trim().max(60).optional(),
+  vehicleId: z.coerce.number().int().positive(),
+  customerId: z.coerce.number().int().positive(),
+  bankName: z.string().trim().min(2).max(160),
+  bankTaxId: z.string().trim().max(20).optional().nullable(),
+  approvedAmount: z.coerce.number().positive(),
+  downPayment: z.coerce.number().min(0).optional().default(0),
+  notes: z.string().max(500).optional().nullable(),
+});
+
+const patchBankApprovalSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  status: z.enum(['PENDING', 'INVOICED', 'COLLECTED', 'CANCELLED']).optional(),
+  notes: z.string().max(500).optional().nullable(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +42,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createBankApprovalSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -38,12 +57,12 @@ export async function POST(request: NextRequest) {
       data: {
         branchId,
         approvalNumber,
-        vehicleId: parseInt(body.vehicleId, 10),
-        customerId: parseInt(body.customerId, 10),
-        bankName: String(body.bankName || ''),
+        vehicleId: body.vehicleId,
+        customerId: body.customerId,
+        bankName: body.bankName,
         bankTaxId: body.bankTaxId || null,
         approvedAmount: toPrismaDecimal(body.approvedAmount),
-        downPayment: toPrismaDecimal(body.downPayment ?? 0),
+        downPayment: toPrismaDecimal(body.downPayment),
         status: 'PENDING',
         notes: body.notes || null,
       },
@@ -70,8 +89,8 @@ export async function PATCH(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
-    const body = await request.json();
-    const id = parseInt(body.id, 10);
+    const body = patchBankApprovalSchema.parse(await request.json());
+    const id = body.id;
     const existing = await prisma.bankApproval.findUnique({ where: { id } });
     if (!existing) throw new Error('التعميد البنكي غير موجود.');
     assertBranchAccess(scope, existing.branchId);
@@ -83,6 +102,16 @@ export async function PATCH(request: NextRequest) {
         collectedAt: body.status === 'COLLECTED' ? new Date() : existing.collectedAt,
         notes: body.notes !== undefined ? body.notes : existing.notes,
       },
+    });
+
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId: existing.branchId,
+      action: 'UPDATE_BANK_APPROVAL',
+      entity: 'BankApproval',
+      entityId: updated.id,
+      after: { status: updated.status },
+      ipAddress: scope.ipAddress,
     });
 
     return NextResponse.json(updated);

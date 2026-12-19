@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { OwnershipType, VehicleCondition, VehicleStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import {
   handleApiError,
@@ -16,39 +17,92 @@ import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 export async function GET(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
-    const status = request.nextUrl.searchParams.get('status');
-    const condition = request.nextUrl.searchParams.get('condition');
-    const ownershipType = request.nextUrl.searchParams.get('ownershipType');
-    const search = (request.nextUrl.searchParams.get('search') || '').trim();
+    const sp = request.nextUrl.searchParams;
+    const status = sp.get('status');
+    const condition = sp.get('condition');
+    const ownershipType = sp.get('ownershipType');
+    const search = (sp.get('search') || '').trim();
+    const pageRaw = sp.get('page');
+    const page = pageRaw ? Math.max(1, parseInt(pageRaw, 10) || 1) : null;
+    const limit = Math.min(200, Math.max(1, parseInt(sp.get('limit') || '100', 10) || 100));
 
-    const vehicles = await prisma.vehicle.findMany({
-      where: {
-        branchId: { in: scope.branchFilterIds },
-        ...(status && status !== 'ALL' ? { status } : {}),
-        ...(condition && condition !== 'ALL' ? { condition } : {}),
-        ...(ownershipType && ownershipType !== 'ALL' ? { ownershipType } : {}),
-        ...(search
-          ? {
-              OR: [
-                { vin: { contains: search, mode: 'insensitive' } },
-                { plateNumber: { contains: search, mode: 'insensitive' } },
-                { make: { contains: search, mode: 'insensitive' } },
-                { model: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        branch: { select: { id: true, code: true, nameAr: true } },
-        brand: true,
-        consignor: { select: { id: true, name: true, phone: true } },
-        supplier: { select: { id: true, name: true } },
-        deposits: {
-          where: { status: 'ACTIVE' },
-          include: { customer: { select: { id: true, name: true, phone: true } } },
+    const where = {
+      branchId: { in: scope.branchFilterIds },
+      ...(status && status !== 'ALL' ? { status: status as VehicleStatus } : {}),
+      ...(condition && condition !== 'ALL' ? { condition: condition as VehicleCondition } : {}),
+      ...(ownershipType && ownershipType !== 'ALL' ? { ownershipType: ownershipType as OwnershipType } : {}),
+      ...(search
+        ? {
+            OR: [
+              { vin: { contains: search, mode: 'insensitive' as const } },
+              { plateNumber: { contains: search, mode: 'insensitive' as const } },
+              { make: { contains: search, mode: 'insensitive' as const } },
+              { model: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+
+    const select = {
+      id: true,
+      branchId: true,
+      brandId: true,
+      vin: true,
+      plateNumber: true,
+      make: true,
+      model: true,
+      year: true,
+      color: true,
+      condition: true,
+      ownershipType: true,
+      mileage: true,
+      originalPurchasePrice: true,
+      capitalizedExpenses: true,
+      suggestedSalePrice: true,
+      status: true,
+      purchaseDate: true,
+      createdAt: true,
+      branch: { select: { id: true, code: true, nameAr: true } },
+      brand: { select: { id: true, slug: true, nameAr: true, nameEn: true, logoUrl: true, accentHex: true } },
+      consignor: { select: { id: true, name: true, phone: true } },
+      supplier: { select: { id: true, name: true } },
+      deposits: {
+        where: { status: 'ACTIVE' },
+        select: {
+          id: true,
+          amount: true,
+          customer: { select: { id: true, name: true, phone: true } },
         },
       },
+    };
+
+    if (page !== null) {
+      const [total, vehicles] = await Promise.all([
+        prisma.vehicle.count({ where }),
+        prisma.vehicle.findMany({
+          where,
+          select,
+          orderBy: { createdAt: 'desc' },
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      const items = vehicles.map((v) =>
+        sanitizeVehicleForRole(v as unknown as Record<string, unknown>, scope.effectiveRole)
+      );
+      return NextResponse.json({
+        items,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      });
+    }
+
+    const vehicles = await prisma.vehicle.findMany({
+      where,
+      select,
       orderBy: { createdAt: 'desc' },
+      take: limit,
     });
 
     const sanitized = vehicles.map((v) =>

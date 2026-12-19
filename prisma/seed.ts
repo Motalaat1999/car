@@ -510,6 +510,226 @@ async function main() {
     });
   }
 
+  // 11. Seed Phase 2-6 Operational & ERP Demo Data (Idempotent)
+  const existingOrg = await prisma.organization.upsert({
+    where: { code: 'NOKHBA' },
+    update: {},
+    create: { code: 'NOKHBA', nameAr: 'مجموعة النخبة للسيارات', nameEn: 'Al-Nokhba Automotive Group' },
+  });
+  await prisma.branch.updateMany({
+    where: { organizationId: null },
+    data: { organizationId: existingOrg.id },
+  });
+
+  const seededVehicle1 = await prisma.vehicle.findUnique({ where: { vin: 'JTDKN3DU5A0123456' } });
+  const rydBankAcc = await prisma.branchCashAccount.findFirst({
+    where: { branchId: riyadhBranch.id, type: 'BANK_ACCOUNT' },
+  });
+
+  const repProfile = await prisma.salesRepProfile.upsert({
+    where: { userId: salesRepRyd.id },
+    update: {},
+    create: {
+      userId: salesRepRyd.id,
+      branchId: riyadhBranch.id,
+      commissionMode: 'PERCENTAGE',
+      baseCommissionValue: new Prisma.Decimal('0.015'),
+      maxDiscountPercent: new Prisma.Decimal('3.00'),
+    },
+  });
+  const nowDate = new Date();
+  await prisma.salesTarget.upsert({
+    where: {
+      repProfileId_year_month: {
+        repProfileId: repProfile.id,
+        year: nowDate.getFullYear(),
+        month: nowDate.getMonth() + 1,
+      },
+    },
+    update: {},
+    create: {
+      repProfileId: repProfile.id,
+      year: nowDate.getFullYear(),
+      month: nowDate.getMonth() + 1,
+      targetCars: 8,
+      targetRevenue: new Prisma.Decimal('950000.00'),
+    },
+  });
+
+  if ((await prisma.lead.count()) === 0) {
+    const lead = await prisma.lead.create({
+      data: {
+        branchId: riyadhBranch.id,
+        assignedRepId: salesRepRyd.id,
+        customerId: 1,
+        vehicleId: seededVehicle1?.id ?? null,
+        fullName: 'فهد سعد العتيبي',
+        phone: '0559988776',
+        source: 'SHOWROOM',
+        stage: 'TEST_DRIVE',
+        budget: new Prisma.Decimal('135000.00'),
+        nextFollowUpAt: new Date(Date.now() + 2 * 86_400_000),
+      },
+    });
+    if (seededVehicle1) {
+      await prisma.testDrive.create({
+        data: {
+          branchId: riyadhBranch.id,
+          leadId: lead.id,
+          vehicleId: seededVehicle1.id,
+          driverLicense: 'DL-10998877',
+          scheduledAt: new Date(Date.now() + 86_400_000),
+          status: 'SCHEDULED',
+        },
+      });
+    }
+  }
+
+  if ((await prisma.tradeInAppraisal.count()) === 0) {
+    await prisma.tradeInAppraisal.create({
+      data: {
+        branchId: riyadhBranch.id,
+        customerId: 1,
+        vin: '2T1BURHE5JC099887',
+        make: 'تويوتا',
+        model: 'كورولا',
+        year: 2021,
+        mileage: 64000,
+        estimatedValue: new Prisma.Decimal('48000.00'),
+        approvedValue: new Prisma.Decimal('46000.00'),
+        status: 'APPROVED',
+        approvedById: branchManagerRyd.id,
+        inspectionNotes: 'فحص سليم — دهان وكالة',
+      },
+    });
+  }
+
+  await prisma.fixedAsset.upsert({
+    where: { assetCode: 'FA-RYD-001' },
+    update: {},
+    create: {
+      branchId: riyadhBranch.id,
+      assetCode: 'FA-RYD-001',
+      nameAr: 'أجهزة تشخيص وفحص إلكتروني للسيارات',
+      category: 'EQUIPMENT',
+      purchaseDate: new Date(nowDate.getFullYear(), 0, 15),
+      purchaseCost: new Prisma.Decimal('48000.00'),
+      salvageValue: new Prisma.Decimal('0.00'),
+      usefulLifeMonths: 48,
+      status: 'ACTIVE',
+    },
+  });
+
+  if ((await prisma.postDatedCheck.count()) === 0) {
+    await prisma.postDatedCheck.create({
+      data: {
+        branchId: riyadhBranch.id,
+        direction: 'RECEIVABLE',
+        checkNumber: 'CHK-884102',
+        bankName: 'مصرف الراجحي',
+        dueDate: new Date(Date.now() + 5 * 86_400_000),
+        amount: new Prisma.Decimal('45000.00'),
+        customerId: 2,
+        status: 'PENDING',
+      },
+    });
+  }
+
+  await prisma.purchaseOrder.upsert({
+    where: { poNumber: 'PO-RYD-2026-0001' },
+    update: {},
+    create: {
+      branchId: riyadhBranch.id,
+      poNumber: 'PO-RYD-2026-0001',
+      supplierId: supplier.id,
+      status: 'APPROVED',
+      totalAmount: new Prisma.Decimal('330000.00'),
+      currency: 'SAR',
+      itemsJson: JSON.stringify([{ make: 'تويوتا', model: 'كامري 2026', qty: 3, unitPrice: 110000 }]),
+      createdById: superAdmin.id,
+      approvedById: superAdmin.id,
+    },
+  });
+
+  await prisma.inventoryItem.upsert({
+    where: { branchId_sku: { branchId: riyadhBranch.id, sku: 'PART-FILT-01' } },
+    update: {},
+    create: {
+      branchId: riyadhBranch.id,
+      sku: 'PART-FILT-01',
+      nameAr: 'فلتر زيت أصلي تويوتا',
+      quantity: new Prisma.Decimal('45.000'),
+      avgCost: new Prisma.Decimal('35.00'),
+      salePrice: new Prisma.Decimal('65.00'),
+    },
+  });
+
+  await prisma.employee.upsert({
+    where: { employeeNumber: 'EMP-1001' },
+    update: {},
+    create: {
+      branchId: riyadhBranch.id,
+      userId: salesRepRyd.id,
+      employeeNumber: 'EMP-1001',
+      fullName: 'خالد ناصر الحربي',
+      nationalId: '1088776655',
+      jobTitle: 'مستشار مبيعات سيارات',
+      basicSalary: new Prisma.Decimal('6500.00'),
+      housingAllow: new Prisma.Decimal('1500.00'),
+      transportAllow: new Prisma.Decimal('600.00'),
+      hireDate: new Date(nowDate.getFullYear() - 1, 2, 1),
+    },
+  });
+
+  await prisma.costCenter.upsert({
+    where: { branchId_code: { branchId: riyadhBranch.id, code: 'CC-SHOWROOM' } },
+    update: {},
+    create: { branchId: riyadhBranch.id, code: 'CC-SHOWROOM', nameAr: 'مركز تكلفة صالة العرض — الرياض' },
+  });
+
+  if (seededVehicle1 && (await prisma.vehicleReconditioningStep.count()) === 0) {
+    await prisma.vehicleReconditioningStep.create({
+      data: {
+        branchId: riyadhBranch.id,
+        vehicleId: seededVehicle1.id,
+        stage: 'INSPECTION',
+        status: 'COMPLETED',
+        cost: new Prisma.Decimal('0.00'),
+        completedAt: new Date(),
+        notes: 'فحص الاستلام مكتمل بدون ملاحظات',
+      },
+    });
+  }
+
+  if (rydBankAcc && (await prisma.bankStatementLine.count()) === 0) {
+    await prisma.bankStatementLine.create({
+      data: {
+        branchId: riyadhBranch.id,
+        cashAccountId: rydBankAcc.id,
+        statementDate: new Date(),
+        reference: 'OB-STMT-001',
+        description: 'رصيد افتتاحي مطابق للحساب البنكي — الرياض',
+        debit: new Prisma.Decimal('0.00'),
+        credit: new Prisma.Decimal('2000000.00'),
+        status: 'UNMATCHED',
+        createdById: superAdmin.id,
+      },
+    });
+  }
+
+  await prisma.notification.upsert({
+    where: { dedupeKey: 'welcome-autoerp-seed' },
+    update: {},
+    create: {
+      branchId: riyadhBranch.id,
+      type: 'APPROVAL_PENDING',
+      title: 'مرحباً بك في AutoERP المتكامل',
+      message: 'تم تفعيل جميع وحدات المبيعات والمحاسبة والمطابقة البنكية ومركز التنبيهات بنجاح.',
+      link: '/accounting/reconciliation',
+      dedupeKey: 'welcome-autoerp-seed',
+    },
+  });
+
   console.log('✅ Multi-Branch Seed completed successfully:');
   console.log(`   - Branches: ${riyadhBranch.code}, ${jeddahBranch.code}`);
   console.log(`   - Accounts: ${accounts.length} (including 1107 Vehicles in Transit)`);

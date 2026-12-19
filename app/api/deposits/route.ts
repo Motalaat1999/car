@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { postDeposit } from '@/lib/accounting/AccountingService';
+
+const createDepositSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  vehicleId: z.coerce.number().int().positive(),
+  customerId: z.coerce.number().int().positive(),
+  amount: z.coerce.number().positive(),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'POS']).optional().default('CASH'),
+  cashAccountId: z.coerce.number().int().positive().optional().nullable(),
+  notes: z.string().max(500).optional().nullable(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,7 +35,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createDepositSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -36,12 +47,12 @@ export async function POST(request: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const res = await postDeposit(tx, {
         branchId,
-        vehicleId: parseInt(body.vehicleId, 10),
-        customerId: parseInt(body.customerId, 10),
+        vehicleId: body.vehicleId,
+        customerId: body.customerId,
         amount: body.amount,
-        paymentMethod: body.paymentMethod || 'CASH',
-        cashAccountId: body.cashAccountId ? parseInt(body.cashAccountId, 10) : null,
-        notes: body.notes,
+        paymentMethod: body.paymentMethod,
+        cashAccountId: body.cashAccountId ?? null,
+        notes: body.notes ?? undefined,
         receivedById: scope.userId,
       });
 

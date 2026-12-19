@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import {
   assertBranchAccess,
@@ -10,6 +11,16 @@ import {
   sanitizeVehicleForRole,
 } from '@/lib/auth';
 import { toPrismaDecimal } from '@/lib/money';
+
+const patchVehicleSchema = z.object({
+  plateNumber: z.string().trim().max(30).optional().nullable(),
+  color: z.string().trim().min(1).max(60).optional(),
+  mileage: z.coerce.number().int().min(0).optional(),
+  suggestedSalePrice: z.union([z.coerce.number().min(0), z.literal(''), z.null()]).optional(),
+  status: z.enum(['AVAILABLE', 'MAINTENANCE']).optional(),
+  notes: z.string().max(1000).optional().nullable(),
+  attachmentsJson: z.string().optional().nullable(),
+});
 
 export async function GET(
   request: NextRequest,
@@ -84,13 +95,13 @@ export async function PATCH(
     }
     assertBranchAccess(scope, existing.branchId);
 
-    const body = await request.json();
+    const body = patchVehicleSchema.parse(await request.json());
     const updated = await prisma.vehicle.update({
       where: { id: vehicleId },
       data: {
         plateNumber: body.plateNumber !== undefined ? body.plateNumber : existing.plateNumber,
         color: body.color ?? existing.color,
-        mileage: body.mileage !== undefined ? parseInt(body.mileage, 10) : existing.mileage,
+        mileage: body.mileage !== undefined ? body.mileage : existing.mileage,
         suggestedSalePrice:
           body.suggestedSalePrice !== undefined
             ? body.suggestedSalePrice === null || body.suggestedSalePrice === ''
@@ -98,7 +109,7 @@ export async function PATCH(
               : toPrismaDecimal(body.suggestedSalePrice)
             : existing.suggestedSalePrice,
         status:
-          body.status && ['AVAILABLE', 'MAINTENANCE'].includes(body.status) && existing.status !== 'SOLD' && existing.status !== 'IN_TRANSIT'
+          body.status && existing.status !== 'SOLD' && existing.status !== 'IN_TRANSIT'
             ? body.status
             : existing.status,
         notes: body.notes !== undefined ? body.notes : existing.notes,

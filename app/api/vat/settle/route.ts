@@ -1,6 +1,20 @@
 import Decimal from 'decimal.js';
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+
+const settleVatSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  periodLabel: z.string().trim().max(40).optional(),
+  periodStart: z.string().optional(),
+  periodEnd: z.string().optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  salesStandard: z.union([z.number(), z.string()]).optional(),
+  salesMargin: z.union([z.number(), z.string()]).optional(),
+  salesZeroExempt: z.union([z.number(), z.string()]).optional(),
+  purchasesTotal: z.union([z.number(), z.string()]).optional(),
+});
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { Acc } from '@/lib/accounting/constants';
 import { postJournalEntry, previewJournalLinesWithNames, type JournalLineInput } from '@/lib/accounting/AccountingService';
@@ -125,7 +139,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => ({}));
+    const body = settleVatSchema.parse(await request.json().catch(() => ({})));
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,

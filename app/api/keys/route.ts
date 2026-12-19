@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const checkoutSchema = z.object({
   branchId: z.coerce.number().int().positive().optional(),
@@ -36,9 +36,10 @@ export async function POST(request: NextRequest) {
       explicitBranchId: body.branchId,
     });
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'SALES_REP']);
+    const branchId = scope.activeBranchId as number;
     const log = await prisma.keyCustodyLog.create({
       data: {
-        branchId: scope.activeBranchId as number,
+        branchId,
         vehicleId: body.vehicleId,
         keyType: body.keyType,
         holderName: body.holderName,
@@ -46,6 +47,15 @@ export async function POST(request: NextRequest) {
         purpose: body.purpose,
         notes: body.notes ?? null,
       },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId,
+      action: 'CHECKOUT_VEHICLE_KEY',
+      entity: 'KeyCustodyLog',
+      entityId: log.id,
+      after: { vehicleId: body.vehicleId, keyType: body.keyType, holderName: body.holderName },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(log, { status: 201 });
   } catch (error) {
@@ -61,6 +71,14 @@ export async function PATCH(request: NextRequest) {
     const updated = await prisma.keyCustodyLog.update({
       where: { id: body.id },
       data: { returnedAt: new Date() },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      branchId: updated.branchId,
+      action: 'RETURN_VEHICLE_KEY',
+      entity: 'KeyCustodyLog',
+      entityId: updated.id,
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json(updated);
   } catch (error) {

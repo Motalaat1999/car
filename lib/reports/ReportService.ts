@@ -21,33 +21,88 @@ export const ReportService = {
 
     const accounts = await prisma.account.findMany({
       orderBy: { code: 'asc' },
-      include: {
-        journalLines: {
-          where: {
-            branchId: { in: branchFilterIds },
-            journalEntry: {
-              status: 'POSTED',
-            },
-          },
-          include: {
-            journalEntry: {
-              select: { entryDate: true, sourceType: true, branchId: true },
-            },
-          },
-        },
-      },
     });
 
-    const trialBalance = accounts.map((acc) => {
-      let totalDebit = new Decimal(0);
-      let totalCredit = new Decimal(0);
+    const cashBankIds = accounts
+      .filter((a) => a.code === Acc.Cash || a.code === Acc.Bank)
+      .map((a) => a.id);
 
-      for (const line of acc.journalLines) {
-        if (new Date(line.journalEntry.entryDate) <= asOfDate) {
-          totalDebit = totalDebit.plus(toDec(line.debit));
-          totalCredit = totalCredit.plus(toDec(line.credit));
-        }
-      }
+    const [asOfGroups, periodGroups, priorCashAgg, periodCashLines, branches, salesGroups, invVehGroups] =
+      await Promise.all([
+        prisma.journalLine.groupBy({
+          by: ['accountId'],
+          where: {
+            branchId: { in: branchFilterIds },
+            journalEntry: { status: 'POSTED', entryDate: { lte: asOfDate } },
+          },
+          _sum: { debit: true, credit: true },
+        }),
+        prisma.journalLine.groupBy({
+          by: ['accountId'],
+          where: {
+            branchId: { in: branchFilterIds },
+            journalEntry: { status: 'POSTED', entryDate: { gte: startDate, lte: endDate } },
+          },
+          _sum: { debit: true, credit: true },
+        }),
+        cashBankIds.length > 0
+          ? prisma.journalLine.aggregate({
+              where: {
+                accountId: { in: cashBankIds },
+                branchId: { in: branchFilterIds },
+                journalEntry: { status: 'POSTED', entryDate: { lt: startDate } },
+              },
+              _sum: { debit: true, credit: true },
+            })
+          : Promise.resolve({ _sum: { debit: null, credit: null } }),
+        cashBankIds.length > 0
+          ? prisma.journalLine.findMany({
+              where: {
+                accountId: { in: cashBankIds },
+                branchId: { in: branchFilterIds },
+                journalEntry: { status: 'POSTED', entryDate: { gte: startDate, lte: endDate } },
+              },
+              select: {
+                debit: true,
+                credit: true,
+                journalEntry: { select: { sourceType: true } },
+              },
+            })
+          : Promise.resolve([]),
+        prisma.branch.findMany({
+          where: { id: { in: branchFilterIds } },
+          orderBy: [{ isMain: 'desc' }, { id: 'asc' }],
+        }),
+        prisma.invoice.groupBy({
+          by: ['branchId'],
+          where: {
+            branchId: { in: branchFilterIds },
+            invoiceType: { in: ['SALE_CASH', 'SALE_CREDIT', 'SALE_FINANCE'] },
+            status: { not: 'CREDITED' },
+            issueDate: { gte: startDate, lte: endDate },
+          },
+          _count: { _all: true },
+          _sum: { subtotal: true, netProfit: true },
+        }),
+        prisma.vehicle.groupBy({
+          by: ['branchId'],
+          where: {
+            branchId: { in: branchFilterIds },
+            status: { in: ['AVAILABLE', 'RESERVED', 'MAINTENANCE'] },
+            ownershipType: 'OWNED',
+          },
+          _count: { _all: true },
+          _sum: { originalPurchasePrice: true, capitalizedExpenses: true },
+        }),
+      ]);
+
+    const asOfMap = new Map(asOfGroups.map((g) => [g.accountId, g._sum]));
+    const periodMap = new Map(periodGroups.map((g) => [g.accountId, g._sum]));
+
+    const trialBalance = accounts.map((acc) => {
+      const sums = asOfMap.get(acc.id);
+      const totalDebit = toDec(sums?.debit ?? 0);
+      const totalCredit = toDec(sums?.credit ?? 0);
 
       const isNormalDebit = acc.normalSide === 'DEBIT';
       const netBalance = isNormalDebit
@@ -93,7 +148,6 @@ export const ReportService = {
       if (toDec(row.debit).eq(0) && toDec(row.credit).eq(0)) continue;
 
       if (row.type === 'REVENUE') {
-        // Contra-revenue (normalSide DEBIT like 4104) subtracts from revenue
         if (row.normalSide === 'CREDIT') bsNetIncome = bsNetIncome.plus(bal);
         else bsNetIncome = bsNetIncome.minus(bal);
       } else if (row.type === 'EXPENSE') {
@@ -138,15 +192,9 @@ export const ReportService = {
     for (const acc of accounts) {
       if (acc.type !== 'REVENUE' && acc.type !== 'EXPENSE') continue;
 
-      let debit = new Decimal(0);
-      let credit = new Decimal(0);
-      for (const line of acc.journalLines) {
-        const dt = new Date(line.journalEntry.entryDate);
-        if (dt >= startDate && dt <= endDate) {
-          debit = debit.plus(toDec(line.debit));
-          credit = credit.plus(toDec(line.credit));
-        }
-      }
+      const sums = periodMap.get(acc.id);
+      const debit = toDec(sums?.debit ?? 0);
+      const credit = toDec(sums?.credit ?? 0);
 
       const bal =
         acc.normalSide === 'CREDIT' ? credit.minus(debit) : debit.minus(credit);
@@ -170,40 +218,31 @@ export const ReportService = {
 
     const periodNetIncome = roundMoney(periodRevenues.minus(periodExpenses));
 
-    let beginningCash = new Decimal(0);
-    let endingCash = new Decimal(0);
+    const beginningCash = toDec(priorCashAgg._sum.debit ?? 0).minus(
+      toDec(priorCashAgg._sum.credit ?? 0)
+    );
     let totalInflows = new Decimal(0);
     let totalOutflows = new Decimal(0);
-
     const cashBySource: Record<string, { inflow: Decimal; outflow: Decimal }> = {};
 
-    for (const acc of accounts) {
-      if (acc.code !== Acc.Cash && acc.code !== Acc.Bank) continue;
-      for (const line of acc.journalLines) {
-        const dt = new Date(line.journalEntry.entryDate);
-        const net = toDec(line.debit).minus(toDec(line.credit));
-        if (dt < startDate) {
-          beginningCash = beginningCash.plus(net);
-        }
-        if (dt <= endDate) {
-          endingCash = endingCash.plus(net);
-        }
-        if (dt >= startDate && dt <= endDate) {
-          const st = line.journalEntry.sourceType;
-          if (!cashBySource[st]) {
-            cashBySource[st] = { inflow: new Decimal(0), outflow: new Decimal(0) };
-          }
-          if (toDec(line.debit).gt(0)) {
-            totalInflows = totalInflows.plus(toDec(line.debit));
-            cashBySource[st].inflow = cashBySource[st].inflow.plus(toDec(line.debit));
-          }
-          if (toDec(line.credit).gt(0)) {
-            totalOutflows = totalOutflows.plus(toDec(line.credit));
-            cashBySource[st].outflow = cashBySource[st].outflow.plus(toDec(line.credit));
-          }
-        }
+    for (const line of periodCashLines) {
+      const st = line.journalEntry.sourceType;
+      if (!cashBySource[st]) {
+        cashBySource[st] = { inflow: new Decimal(0), outflow: new Decimal(0) };
+      }
+      const d = toDec(line.debit);
+      const c = toDec(line.credit);
+      if (d.gt(0)) {
+        totalInflows = totalInflows.plus(d);
+        cashBySource[st].inflow = cashBySource[st].inflow.plus(d);
+      }
+      if (c.gt(0)) {
+        totalOutflows = totalOutflows.plus(c);
+        cashBySource[st].outflow = cashBySource[st].outflow.plus(c);
       }
     }
+
+    const endingCash = beginningCash.plus(totalInflows).minus(totalOutflows);
 
     const cashFlow = {
       beginningCash: roundMoney(beginningCash).toFixed(2),
@@ -218,61 +257,33 @@ export const ReportService = {
       })),
     };
 
-    const branches = await prisma.branch.findMany({
-      where: { id: { in: branchFilterIds } },
-      orderBy: [{ isMain: 'desc' }, { id: 'asc' }],
+    const salesByBranch = new Map(salesGroups.map((s) => [s.branchId, s]));
+    const vehByBranch = new Map(invVehGroups.map((v) => [v.branchId, v]));
+
+    const branchComparison = branches.map((b) => {
+      const s = salesByBranch.get(b.id);
+      const v = vehByBranch.get(b.id);
+      const salesTotal = toDec(s?._sum.subtotal ?? 0);
+      const profitTotal = toDec(s?._sum.netProfit ?? 0);
+      const inventoryValue = toDec(v?._sum.originalPurchasePrice ?? 0).plus(
+        toDec(v?._sum.capitalizedExpenses ?? 0)
+      );
+
+      return {
+        branchId: b.id,
+        branchCode: b.code,
+        branchNameAr: b.nameAr,
+        salesCount: s?._count._all ?? 0,
+        salesRevenue: roundMoney(salesTotal).toFixed(2),
+        ...(params.role !== 'SALES_REP'
+          ? {
+              netProfit: roundMoney(profitTotal).toFixed(2),
+              inventoryValue: roundMoney(inventoryValue).toFixed(2),
+            }
+          : {}),
+        availableVehiclesCount: v?._count._all ?? 0,
+      };
     });
-
-    const branchComparison = await Promise.all(
-      branches.map(async (b) => {
-        const [salesAgg, availVehs] = await Promise.all([
-          prisma.invoice.findMany({
-            where: {
-              branchId: b.id,
-              invoiceType: { in: ['SALE_CASH', 'SALE_CREDIT', 'SALE_FINANCE'] },
-              status: { not: 'CREDITED' },
-              issueDate: { gte: startDate, lte: endDate },
-            },
-            select: { subtotal: true, vatAmount: true, totalAmount: true, netProfit: true },
-          }),
-          prisma.vehicle.findMany({
-            where: {
-              branchId: b.id,
-              status: { in: ['AVAILABLE', 'RESERVED', 'MAINTENANCE'] },
-              ownershipType: 'OWNED',
-            },
-            select: { originalPurchasePrice: true, capitalizedExpenses: true },
-          }),
-        ]);
-
-        let salesTotal = new Decimal(0);
-        let profitTotal = new Decimal(0);
-        for (const s of salesAgg) {
-          salesTotal = salesTotal.plus(toDec(s.subtotal));
-          profitTotal = profitTotal.plus(toDec(s.netProfit ?? 0));
-        }
-
-        let inventoryValue = new Decimal(0);
-        for (const v of availVehs) {
-          inventoryValue = inventoryValue.plus(toDec(v.originalPurchasePrice)).plus(toDec(v.capitalizedExpenses));
-        }
-
-        return {
-          branchId: b.id,
-          branchCode: b.code,
-          branchNameAr: b.nameAr,
-          salesCount: salesAgg.length,
-          salesRevenue: roundMoney(salesTotal).toFixed(2),
-          ...(params.role !== 'SALES_REP'
-            ? {
-                netProfit: roundMoney(profitTotal).toFixed(2),
-                inventoryValue: roundMoney(inventoryValue).toFixed(2),
-              }
-            : {}),
-          availableVehiclesCount: availVehs.length,
-        };
-      })
-    );
 
     return {
       mode: params.mode,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { InvoiceType, ZatcaStatus } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import {
   handleApiError,
@@ -25,47 +26,97 @@ import { dispatchWebhookEvent } from '@/lib/webhooks/dispatcher';
 export async function GET(request: NextRequest) {
   try {
     const scope = await resolveBranchScope(request);
-    const invoiceType = request.nextUrl.searchParams.get('invoiceType');
-    const zatcaStatus = request.nextUrl.searchParams.get('zatcaStatus');
-    const search = (request.nextUrl.searchParams.get('search') || '').trim();
+    const sp = request.nextUrl.searchParams;
+    const invoiceType = sp.get('invoiceType');
+    const zatcaStatus = sp.get('zatcaStatus');
+    const search = (sp.get('search') || '').trim();
+    const pageRaw = sp.get('page');
+    const page = pageRaw ? Math.max(1, parseInt(pageRaw, 10) || 1) : null;
+    const limit = Math.min(200, Math.max(1, parseInt(sp.get('limit') || '100', 10) || 100));
+
+    const where = {
+      branchId: { in: scope.branchFilterIds },
+      ...(invoiceType && invoiceType !== 'ALL' ? { invoiceType: invoiceType as InvoiceType } : {}),
+      ...(zatcaStatus && zatcaStatus !== 'ALL' ? { zatcaStatus: zatcaStatus as ZatcaStatus } : {}),
+      ...(search
+        ? {
+            OR: [
+              { invoiceNumber: { contains: search, mode: 'insensitive' as const } },
+              { zatcaUUID: { contains: search, mode: 'insensitive' as const } },
+              { customer: { name: { contains: search, mode: 'insensitive' as const } } },
+              { vehicle: { vin: { contains: search, mode: 'insensitive' as const } } },
+            ],
+          }
+        : {}),
+    };
+
+    const select = {
+      id: true,
+      branchId: true,
+      invoiceNumber: true,
+      invoiceType: true,
+      zatcaSubType: true,
+      zatcaStatus: true,
+      zatcaUUID: true,
+      zatcaQR: true,
+      subtotal: true,
+      vatAmount: true,
+      totalAmount: true,
+      vatScheme: true,
+      depositApplied: true,
+      costSnapshot: true,
+      netProfit: true,
+      marginBase: true,
+      paidAmount: true,
+      status: true,
+      issueDate: true,
+      branch: { select: { id: true, code: true, nameAr: true } },
+      vehicle: {
+        select: {
+          id: true,
+          vin: true,
+          make: true,
+          model: true,
+          year: true,
+          condition: true,
+          ownershipType: true,
+          originalPurchasePrice: true,
+          capitalizedExpenses: true,
+        },
+      },
+      customer: { select: { id: true, name: true, taxId: true, phone: true } },
+      supplier: { select: { id: true, name: true } },
+      salesRep: { select: { id: true, name: true } },
+      payments: { orderBy: { paymentDate: 'desc' as const } },
+    };
+
+    if (page !== null) {
+      const [total, invoices] = await Promise.all([
+        prisma.invoice.count({ where }),
+        prisma.invoice.findMany({
+          where,
+          select,
+          orderBy: { issueDate: 'desc' },
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ]);
+      const items = invoices.map((inv) =>
+        sanitizeInvoiceForRole(inv as unknown as Record<string, unknown>, scope.effectiveRole)
+      );
+      return NextResponse.json({
+        items,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      });
+    }
 
     const invoices = await prisma.invoice.findMany({
-      where: {
-        branchId: { in: scope.branchFilterIds },
-        ...(invoiceType && invoiceType !== 'ALL' ? { invoiceType } : {}),
-        ...(zatcaStatus && zatcaStatus !== 'ALL' ? { zatcaStatus } : {}),
-        ...(search
-          ? {
-              OR: [
-                { invoiceNumber: { contains: search, mode: 'insensitive' } },
-                { zatcaUUID: { contains: search, mode: 'insensitive' } },
-                { customer: { name: { contains: search, mode: 'insensitive' } } },
-                { vehicle: { vin: { contains: search, mode: 'insensitive' } } },
-              ],
-            }
-          : {}),
-      },
-      include: {
-        branch: { select: { id: true, code: true, nameAr: true } },
-        vehicle: {
-          select: {
-            id: true,
-            vin: true,
-            make: true,
-            model: true,
-            year: true,
-            condition: true,
-            ownershipType: true,
-            originalPurchasePrice: true,
-            capitalizedExpenses: true,
-          },
-        },
-        customer: true,
-        supplier: true,
-        salesRep: { select: { id: true, name: true } },
-        payments: { orderBy: { paymentDate: 'desc' } },
-      },
+      where,
+      select,
       orderBy: { issueDate: 'desc' },
+      take: limit,
     });
 
     const sanitized = invoices.map((inv) =>

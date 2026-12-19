@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import {
   assertBranchAccess,
   handleApiError,
@@ -6,6 +7,12 @@ import {
   requireRole,
   resolveBranchScope,
 } from '@/lib/auth';
+
+const zatcaUnitActionSchema = z.object({
+  branchId: z.coerce.number().int().positive(),
+  action: z.enum(['save_info', 'generate_csr', 'get_compliance_csid', 'get_production_csid']),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
 import {
   generateBranchCsr,
   getBranchZatcaStatus,
@@ -31,25 +38,20 @@ export async function POST(request: NextRequest) {
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
-    const body = await request.json();
-    const branchId = parseInt(body.branchId, 10);
-    if (Number.isNaN(branchId)) {
-      return NextResponse.json({ error: 'معرف الفرع (branchId) مطلوب.' }, { status: 400 });
-    }
+    const body = zatcaUnitActionSchema.parse(await request.json());
+    const branchId = body.branchId;
     assertBranchAccess(scope, branchId);
 
     const { action, payload } = body;
 
     if (action === 'save_info') {
-      await saveBranchEgsInfo(branchId, payload || {});
+      await saveBranchEgsInfo(branchId, (payload || {}) as Parameters<typeof saveBranchEgsInfo>[1]);
     } else if (action === 'generate_csr') {
       await generateBranchCsr(branchId);
     } else if (action === 'get_compliance_csid') {
-      await requestBranchComplianceCsid(branchId, payload?.otp);
+      await requestBranchComplianceCsid(branchId, typeof payload?.otp === 'string' ? payload.otp : '');
     } else if (action === 'get_production_csid') {
       await requestBranchProductionCsid(branchId);
-    } else {
-      return NextResponse.json({ error: 'إجراء غير معروف.' }, { status: 400 });
     }
 
     await logAudit(

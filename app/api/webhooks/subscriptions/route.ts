@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { encryptSecret } from '@/lib/crypto';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const createSubSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -40,6 +40,14 @@ export async function POST(request: NextRequest) {
         eventsJson: JSON.stringify(body.events),
       },
       select: { id: true, name: true, targetUrl: true, eventsJson: true, isActive: true },
+    });
+    await logAudit(prisma, {
+      userId: scope.userId,
+      action: 'CREATE_WEBHOOK_SUBSCRIPTION',
+      entity: 'WebhookSubscription',
+      entityId: created.id,
+      after: { name: created.name, targetUrl: created.targetUrl },
+      ipAddress: scope.ipAddress,
     });
     return NextResponse.json({ ...created, secret }, { status: 201 });
   } catch (error) {

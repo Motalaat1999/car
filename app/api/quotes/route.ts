@@ -1,7 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { roundMoney, toDec, toPrismaDecimal } from '@/lib/money';
+
+const createQuoteSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  vehicleId: z.coerce.number().int().positive(),
+  customerId: z.coerce.number().int().positive().optional().nullable(),
+  customerName: z.string().trim().min(1).max(160).optional().default('عميل محتمل'),
+  customerPhone: z.string().trim().max(30).optional().nullable(),
+  quotedPrice: z.coerce.number().positive(),
+  vatRate: z.union([z.string(), z.number()]).optional().default('0.15'),
+  validUntil: z.string().optional().nullable(),
+  notes: z.string().max(500).optional().nullable(),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,7 +37,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createQuoteSchema.parse(await request.json());
     const scope = await resolveBranchScope(request, {
       requireSingleBranch: true,
       explicitBranchId: body.branchId,
@@ -33,7 +46,7 @@ export async function POST(request: NextRequest) {
 
     const branchId = scope.activeBranchId as number;
     const price = roundMoney(body.quotedPrice);
-    const vatRate = toDec(body.vatRate ?? '0.15');
+    const vatRate = toDec(body.vatRate);
     const vatAmount = roundMoney(price.times(vatRate));
     const totalAmount = roundMoney(price.plus(vatAmount));
 
@@ -45,9 +58,9 @@ export async function POST(request: NextRequest) {
       data: {
         branchId,
         quoteNumber,
-        vehicleId: parseInt(body.vehicleId, 10),
-        customerId: body.customerId ? parseInt(body.customerId, 10) : null,
-        customerName: body.customerName || 'عميل محتمل',
+        vehicleId: body.vehicleId,
+        customerId: body.customerId ?? null,
+        customerName: body.customerName,
         customerPhone: body.customerPhone || null,
         quotedPrice: toPrismaDecimal(price),
         vatAmount: toPrismaDecimal(vatAmount),

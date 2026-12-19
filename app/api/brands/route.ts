@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 import { ensureCarBrandsSeeded } from '@/lib/brands';
+
+const createBrandSchema = z.object({
+  nameAr: z.string().trim().min(1).max(120),
+  nameEn: z.string().trim().min(1).max(120),
+  slug: z.string().trim().max(120).optional(),
+  country: z.string().trim().max(80).optional().nullable(),
+  logoUrl: z.string().trim().max(400).optional().nullable(),
+  accentHex: z.string().trim().max(20).optional().nullable(),
+  sortOrder: z.coerce.number().int().min(0).optional().default(100),
+});
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,20 +33,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = createBrandSchema.parse(await request.json());
     const scope = await resolveBranchScope(request);
     requireRole(scope, ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT']);
 
-    const nameAr = String(body.nameAr || '').trim();
-    const nameEn = String(body.nameEn || '').trim();
-    if (!nameAr || !nameEn) {
-      return NextResponse.json(
-        { error: 'اسم الماركة بالعربية والإنجليزية مطلوبان.' },
-        { status: 400 }
-      );
-    }
+    const nameAr = body.nameAr;
+    const nameEn = body.nameEn;
 
-    const baseSlug = (body.slug ? String(body.slug) : nameEn)
+    const baseSlug = (body.slug || nameEn)
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -47,10 +52,10 @@ export async function POST(request: NextRequest) {
         slug,
         nameAr,
         nameEn,
-        country: body.country ? String(body.country).trim() : null,
-        logoUrl: body.logoUrl ? String(body.logoUrl).trim() : '/brands/default.svg',
-        accentHex: body.accentHex ? String(body.accentHex).trim() : '#0f172a',
-        sortOrder: Number(body.sortOrder) || 100,
+        country: body.country || null,
+        logoUrl: body.logoUrl || '/brands/default.svg',
+        accentHex: body.accentHex || '#0f172a',
+        sortOrder: body.sortOrder,
       },
     });
 

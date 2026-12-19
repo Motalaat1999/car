@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { handleApiError, requireRole, resolveBranchScope } from '@/lib/auth';
+import { handleApiError, logAudit, requireRole, resolveBranchScope } from '@/lib/auth';
 
 const rateSchema = z.object({
   code: z.string().trim().min(3).max(5),
@@ -47,6 +47,14 @@ export async function POST(request: NextRequest) {
           currencyId: currency.id,
           rateToBase: new Prisma.Decimal(body.rateToBase.toFixed(6)),
         },
+      });
+      await logAudit(tx, {
+        userId: scope.userId,
+        action: 'UPSERT_CURRENCY_RATE',
+        entity: 'Currency',
+        entityId: currency.id,
+        after: { code: currency.code, rateToBase: body.rateToBase },
+        ipAddress: scope.ipAddress,
       });
       return { currency, rate };
     });

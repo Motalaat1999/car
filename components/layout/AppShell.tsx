@@ -9,6 +9,7 @@ import {
   BadgeDollarSign,
   Banknote,
   BarChart3,
+  Bell,
   BookOpen,
   Building2,
   Car,
@@ -141,6 +142,13 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Wallet,
         roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
       },
+      {
+        key: 'reconciliation',
+        label: 'المطابقة البنكية',
+        href: '/accounting/reconciliation',
+        icon: FileCheck2,
+        roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
+      },
       { key: 'expenses', label: 'المصروفات التشغيلية', href: '/accounting/expenses', icon: Receipt, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
       { key: 'vouchers', label: 'السندات (قبض/صرف)', href: '/accounting/vouchers', icon: FileSpreadsheet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
       { key: 'custodies', label: 'العُهد النقدية', href: '/accounting/custodies', icon: Wallet, roles: ['SUPER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'] },
@@ -237,6 +245,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }>({ vehicles: [], customers: [], invoices: [] });
 
   const [zatcaUnits, setZatcaUnits] = useState<ZatcaUnitSummary[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<
+    Array<{ id: number; type: string; title: string; message: string; link: string | null; isRead: boolean }>
+  >([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -257,7 +270,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (Array.isArray(data)) setZatcaUnits(data);
       })
       .catch(() => {});
+    fetch(buildUrl('/api/notifications'), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { items: [], unreadCount: 0 }))
+      .then((data) => {
+        if (Array.isArray(data.items)) setNotifications(data.items);
+        if (typeof data.unreadCount === 'number') setUnreadCount(data.unreadCount);
+      })
+      .catch(() => {});
   }, [auth, activeBranchId, buildUrl]);
+
+  const markNotificationsRead = async (id?: number) => {
+    await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(id ? { id } : { markAll: true }),
+    });
+    if (id) {
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } else {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    }
+  };
 
   useEffect(() => {
     if (!searchOpen || !searchQuery.trim() || !auth) {
@@ -481,6 +516,75 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Ctrl+K
               </kbd>
             </Button>
+
+            <div className="relative">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setNotifOpen((o) => !o)}
+                className="relative"
+                title="مركز الإشعارات"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -end-1 h-4 min-w-4 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center px-1">
+                    {unreadCount}
+                  </span>
+                )}
+              </Button>
+              {notifOpen && (
+                <div className="absolute end-0 mt-2 w-80 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg z-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between border-b pb-2">
+                    <span className="text-xs font-bold text-slate-900">مركز الإشعارات ({unreadCount})</span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void markNotificationsRead()}
+                        className="text-[11px] text-indigo-600 hover:underline"
+                      >
+                        تحديد الكل كمقروء
+                      </button>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">لا توجد تنبيهات حالية.</div>
+                  ) : (
+                    notifications.slice(0, 12).map((n) => (
+                      <div
+                        key={n.id}
+                        className={cn(
+                          'rounded-lg p-2.5 text-xs border transition-colors',
+                          n.isRead ? 'bg-slate-50 border-slate-100 text-slate-500' : 'bg-amber-50/70 border-amber-200 text-slate-900'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>{n.title}</span>
+                          {!n.isRead && (
+                            <button
+                              type="button"
+                              onClick={() => void markNotificationsRead(n.id)}
+                              className="text-[10px] text-indigo-600 hover:underline"
+                            >
+                              مقروء
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed">{n.message}</p>
+                        {n.link ? (
+                          <Link
+                            href={linkHref(n.link)}
+                            onClick={() => setNotifOpen(false)}
+                            className="inline-block mt-1 text-[11px] font-medium text-indigo-600 hover:underline"
+                          >
+                            عرض التفاصيل
+                          </Link>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
 
             <Button
               variant="outline"
